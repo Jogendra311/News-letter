@@ -3078,6 +3078,37 @@
   },
   "auditLogs": [
     {
+      "auditLogId": 18,
+      "entityType": "document",
+      "entityId": "85f16339-9665-42f2-8d45-8484f9b260ee",
+      "action": "delete",
+      "details": {},
+      "clientIp": "127.0.0.1",
+      "createdAt": "2026-12-03T08:42:22.609Z"
+    },
+    {
+      "auditLogId": 17,
+      "entityType": "document",
+      "entityId": "85f16339-9665-42f2-8d45-8484f9b260ee",
+      "action": "export_html",
+      "details": {
+        "scope": "all"
+      },
+      "clientIp": "127.0.0.1",
+      "createdAt": "2026-12-03T08:42:22.602Z"
+    },
+    {
+      "auditLogId": 16,
+      "entityType": "document",
+      "entityId": "85f16339-9665-42f2-8d45-8484f9b260ee",
+      "action": "create",
+      "details": {
+        "title": "Smoke Test Teal Stripes Border Radius & Shadows"
+      },
+      "clientIp": "127.0.0.1",
+      "createdAt": "2026-12-03T08:42:22.579Z"
+    },
+    {
       "auditLogId": 15,
       "entityType": "document",
       "entityId": "5f94ff8b-23f6-4cab-aeaa-82c5407bad19",
@@ -3239,6 +3270,6 @@
       "createdAt": "2026-12-03T05:59:57.924Z"
     }
   ],
-  "nextVersionSeq": 7,
-  "nextAuditSeq": 16
+  "nextVersionSeq": 8,
+  "nextAuditSeq": 19
 }

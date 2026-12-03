@@ -130,6 +130,26 @@ const editorSlice = createSlice({
       state.activePageIndex = Math.max(0, Math.min(state.activePageIndex, pages.length - 1));
       state.selectedElementId = null;
     },
+    duplicatePage: (state, action) => {
+      if (!state.doc) return;
+      const pages = state.doc.editableContent.pages;
+      const idx = action.payload ?? state.activePageIndex;
+      const source = pages[idx];
+      if (!source) return;
+      pushUndoSnapshot(state);
+      const clone = JSON.parse(JSON.stringify(source));
+      clone.id = `page-${Date.now()}`;
+      clone.elements = (clone.elements || []).map((el, eIdx) => ({
+        ...el,
+        id: `el-${Date.now()}-${eIdx}-${Math.floor(Math.random() * 1000)}`,
+      }));
+      pages.splice(idx + 1, 0, clone);
+      pages.forEach((p, i) => {
+        p.pageNumber = i + 1;
+      });
+      state.activePageIndex = idx + 1;
+      state.selectedElementId = null;
+    },
     addElement: (state, action) => {
       if (!state.doc) return;
       const page = state.doc.editableContent?.pages?.[state.activePageIndex];
@@ -365,6 +385,7 @@ export const {
   updatePageProperties,
   addPage,
   removePage,
+  duplicatePage,
   addElement,
   updateElement,
   applySharedDesignToAllPages,

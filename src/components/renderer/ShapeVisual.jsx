@@ -1,4 +1,5 @@
 import React, { useId } from 'react';
+import { resolveEffectsCss, resolveShapeBorderRadius } from '../../shared/styleHelpers';
 
 function buildPolygonPoints(sides, cx = 50, cy = 50, rx = 46, ry = 46, offsetDeg = -90) {
   const pts = [];
@@ -35,8 +36,9 @@ export function ShapeVisual({ element }) {
 
   const flipTransform =
     s.flipX || s.flipY ? `scale(${s.flipX ? -1 : 1}, ${s.flipY ? -1 : 1})` : undefined;
-  const shadowCss = s.shadow ? '0 8px 22px rgba(15, 23, 42, 0.16)' : undefined;
+  const effects = resolveEffectsCss(s);
   const opacity = s.opacity ?? 1;
+  const blendMode = s.mixBlendMode && s.mixBlendMode !== 'normal' ? s.mixBlendMode : undefined;
 
   const isGradient =
     s.fillType === 'gradient' || (!s.fillType && Boolean(s.backgroundGradient));
@@ -49,11 +51,16 @@ export function ShapeVisual({ element }) {
 
   const strokeWidth = Number(s.borderWidth ?? (kind === 'circle-ring' ? 6 : 0));
   const strokeColor = s.borderColor || '#3B1E66';
-  const strokeDash = getStrokeDash(s.borderStyle || 'solid', Math.max(1, strokeWidth));
+  const strokeStyle = s.borderStyle || 'solid';
+  const strokeDash = getStrokeDash(strokeStyle, Math.max(1, strokeWidth));
+  const resolvedRadius = resolveShapeBorderRadius(kind, s);
 
-  // Diagonal stripes & dot grid patterns
-  if (kind === 'diagonal-stripes-teal') {
-    const stripeColor = s.backgroundColor && s.backgroundColor !== '#6E479E' ? s.backgroundColor : '#B9E5E3';
+  // Diagonal stripes & dot grid patterns (supports borderRadius, border, shadow, blur, blendMode)
+  if (kind === 'diagonal-stripes-teal' || kind === 'diagonal-stripes-gray') {
+    const defaultCol = kind === 'diagonal-stripes-teal' ? '#B9E5E3' : '#CBD5E1';
+    const stripeColor = s.backgroundColor && s.backgroundColor !== '#6E479E' ? s.backgroundColor : defaultCol;
+    const stripeWidth = kind === 'diagonal-stripes-teal' ? 6 : 5;
+    const stripeGap = kind === 'diagonal-stripes-teal' ? 15 : 14;
     return (
       <div
         style={{
@@ -61,49 +68,52 @@ export function ShapeVisual({ element }) {
           height: '100%',
           opacity,
           transform: flipTransform,
-          backgroundImage: `repeating-linear-gradient(-38deg, ${stripeColor} 0px, ${stripeColor} 6px, transparent 6px, transparent 15px)`,
-        }}
-      />
-    );
-  }
-
-  if (kind === 'diagonal-stripes-gray') {
-    const stripeColor = s.backgroundColor && s.backgroundColor !== '#6E479E' ? s.backgroundColor : '#CBD5E1';
-    return (
-      <div
-        style={{
-          width: '100%',
-          height: '100%',
-          opacity,
-          transform: flipTransform,
-          backgroundImage: `repeating-linear-gradient(-38deg, ${stripeColor} 0px, ${stripeColor} 5px, transparent 5px, transparent 14px)`,
+          mixBlendMode: blendMode,
+          borderRadius: resolvedRadius,
+          border: strokeWidth ? `${strokeWidth}px ${strokeStyle} ${strokeColor}` : undefined,
+          boxShadow: effects.boxShadow,
+          filter: effects.layerBlurFilter,
+          overflow: 'hidden',
+          boxSizing: 'border-box',
+          backgroundImage: `repeating-linear-gradient(-38deg, ${stripeColor} 0px, ${stripeColor} ${stripeWidth}px, transparent ${stripeWidth}px, transparent ${stripeGap}px)`,
         }}
       />
     );
   }
 
   if (kind === 'dot-grid') {
-    const dotColor = s.backgroundColor || '#6E479E';
+    const dotColor = s.backgroundColor && s.backgroundColor !== 'transparent' ? s.backgroundColor : '#6E479E';
     return (
-      <svg
-        width="100%"
-        height="100%"
-        style={{ display: 'block', opacity, transform: flipTransform }}
+      <div
+        style={{
+          width: '100%',
+          height: '100%',
+          opacity,
+          transform: flipTransform,
+          mixBlendMode: blendMode,
+          borderRadius: resolvedRadius,
+          border: strokeWidth ? `${strokeWidth}px ${strokeStyle} ${strokeColor}` : undefined,
+          boxShadow: effects.boxShadow,
+          filter: effects.layerBlurFilter,
+          overflow: 'hidden',
+          boxSizing: 'border-box',
+        }}
       >
-        <defs>
-          <pattern id={dotId} width="14" height="14" patternUnits="userSpaceOnUse">
-            <circle cx="4" cy="4" r="2.2" fill={dotColor} />
-          </pattern>
-        </defs>
-        <rect width="100%" height="100%" fill={`url(#${dotId})`} />
-      </svg>
+        <svg width="100%" height="100%" style={{ display: 'block' }}>
+          <defs>
+            <pattern id={dotId} width="14" height="14" patternUnits="userSpaceOnUse">
+              <circle cx="4" cy="4" r="2.2" fill={dotColor} />
+            </pattern>
+          </defs>
+          <rect width="100%" height="100%" fill={`url(#${dotId})`} />
+        </svg>
+      </div>
     );
   }
 
   // Straight line / divider
   if (kind === 'line' || element.type === 'divider') {
     const lineColor = s.backgroundColor && s.backgroundColor !== 'transparent' ? s.backgroundColor : strokeColor;
-    const styleKind = s.borderStyle || 'solid';
     return (
       <div
         style={{
@@ -113,9 +123,11 @@ export function ShapeVisual({ element }) {
           alignItems: 'center',
           opacity,
           transform: flipTransform,
+          mixBlendMode: blendMode,
+          filter: effects.layerBlurFilter,
         }}
       >
-        {styleKind === 'solid' ? (
+        {strokeStyle === 'solid' ? (
           <div
             style={{
               width: '100%',
@@ -125,7 +137,8 @@ export function ShapeVisual({ element }) {
                 s.fillType === 'gradient'
                   ? `linear-gradient(${gradAngle}deg, ${gradStart}, ${gradEnd})`
                   : lineColor,
-              borderRadius: s.borderRadius || '0px',
+              borderRadius: resolvedRadius,
+              boxShadow: effects.boxShadow,
             }}
           />
         ) : (
@@ -133,7 +146,8 @@ export function ShapeVisual({ element }) {
             style={{
               width: '100%',
               height: 0,
-              borderTop: `${Math.max(2, element.h || 2)}px ${styleKind} ${lineColor}`,
+              borderTop: `${Math.max(2, element.h || 2)}px ${strokeStyle} ${lineColor}`,
+              boxShadow: effects.boxShadow,
             }}
           />
         )}
@@ -141,12 +155,8 @@ export function ShapeVisual({ element }) {
     );
   }
 
-  // Basic CSS box shapes (Rectangle, Rounded Rect, Pill, Circle) when using pure CSS gradient or borderRadius
+  // Basic CSS box shapes (Rectangle, Rounded Rect, Pill, Circle)
   if (kind === 'rect' || kind === 'rounded-rect' || kind === 'pill' || kind === 'circle') {
-    const computedRadius =
-      kind === 'circle' || kind === 'pill'
-        ? '9999px'
-        : s.borderRadius || (kind === 'rounded-rect' ? '14px' : '0px');
     const bgCss = isNone
       ? 'transparent'
       : isGradient
@@ -159,11 +169,13 @@ export function ShapeVisual({ element }) {
           width: '100%',
           height: '100%',
           background: bgCss,
-          borderRadius: computedRadius,
+          borderRadius: resolvedRadius,
           border: strokeWidth
-            ? `${strokeWidth}px ${s.borderStyle || 'solid'} ${strokeColor}`
+            ? `${strokeWidth}px ${strokeStyle} ${strokeColor}`
             : undefined,
-          boxShadow: shadowCss,
+          boxShadow: effects.boxShadow,
+          filter: effects.layerBlurFilter,
+          mixBlendMode: blendMode,
           opacity,
           transform: flipTransform,
           boxSizing: 'border-box',
@@ -179,10 +191,12 @@ export function ShapeVisual({ element }) {
         style={{
           width: '100%',
           height: '100%',
-          borderRadius: '9999px',
+          borderRadius: resolvedRadius,
           background: isNone ? 'transparent' : isGradient ? `linear-gradient(${gradAngle}deg, ${gradStart}, ${gradEnd})` : fillColor,
-          border: `${Math.max(2, strokeWidth)}px ${s.borderStyle || 'solid'} ${strokeColor}`,
-          boxShadow: shadowCss,
+          border: `${Math.max(2, strokeWidth)}px ${strokeStyle} ${strokeColor}`,
+          boxShadow: effects.boxShadow,
+          filter: effects.layerBlurFilter,
+          mixBlendMode: blendMode,
           opacity,
           transform: flipTransform,
           boxSizing: 'border-box',
@@ -197,8 +211,9 @@ export function ShapeVisual({ element }) {
   const y1 = 50 + Math.cos(radAngle) * 50;
   const x2 = 50 + Math.sin(radAngle) * 50;
   const y2 = 50 - Math.cos(radAngle) * 50;
+  const hasRadiusClip = Boolean(s.borderRadius && s.borderRadius !== '0px');
 
-  return (
+  const svgNode = (
     <svg
       viewBox="0 0 100 100"
       preserveAspectRatio="none"
@@ -206,10 +221,8 @@ export function ShapeVisual({ element }) {
       height="100%"
       style={{
         display: 'block',
-        overflow: 'visible',
-        opacity,
-        transform: flipTransform,
-        filter: s.shadow ? 'drop-shadow(0 6px 12px rgba(15, 23, 42, 0.18))' : undefined,
+        overflow: hasRadiusClip ? 'hidden' : 'visible',
+        borderRadius: hasRadiusClip ? s.borderRadius : undefined,
       }}
     >
       <defs>
@@ -365,6 +378,21 @@ export function ShapeVisual({ element }) {
         />
       )}
     </svg>
+  );
+
+  return (
+    <div
+      style={{
+        width: '100%',
+        height: '100%',
+        opacity,
+        transform: flipTransform,
+        filter: effects.svgFilter,
+        mixBlendMode: blendMode,
+      }}
+    >
+      {svgNode}
+    </div>
   );
 }
 

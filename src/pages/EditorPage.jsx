@@ -24,6 +24,8 @@ import {
   Magnet,
   Lock,
   Unlock,
+  EyeOff,
+  Copy,
   Shapes,
 } from 'lucide-react';
 import {
@@ -37,6 +39,7 @@ import {
   updatePageProperties,
   addPage,
   removePage,
+  duplicatePage,
   addElement,
   updateElement,
   applySharedDesignToAllPages,
@@ -571,7 +574,14 @@ export default function EditorPage() {
             >
               <ZoomOut size={13} />
             </button>
-            <span className="text-xs font-mono-tabular px-1">{Math.round(zoom * 100)}%</span>
+            <button
+              type="button"
+              onClick={() => dispatch(setZoom(1))}
+              className="btn btn-sm border-0 bg-transparent text-xs font-mono-tabular px-1"
+              title="Reset Zoom to 100%"
+            >
+              {Math.round(zoom * 100)}%
+            </button>
             <button
               type="button"
               onClick={() => dispatch(setZoom(zoom + 0.1))}
@@ -859,19 +869,32 @@ export default function EditorPage() {
                   <span className="truncate">
                     {p.label || `Page ${p.pageNumber} (${p.language.toUpperCase()})`}
                   </span>
-                  {pages.length > 1 && (
+                  <div className="flex items-center gap-0.5 shrink-0">
                     <button
                       type="button"
                       onClick={(e) => {
                         e.stopPropagation();
-                        dispatch(removePage(idx));
+                        dispatch(duplicatePage(idx));
                       }}
-                      className="bg-transparent border-0 p-0.5 text-slate-400 hover:text-red-600"
-                      title="Delete page"
+                      className="bg-transparent border-0 p-0.5 text-slate-400 hover:text-[#5B3B8C]"
+                      title="Duplicate page"
                     >
-                      <Trash2 size={12} />
+                      <Copy size={11} />
                     </button>
-                  )}
+                    {pages.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          dispatch(removePage(idx));
+                        }}
+                        className="bg-transparent border-0 p-0.5 text-slate-400 hover:text-red-600"
+                        title="Delete page"
+                      >
+                        <Trash2 size={12} />
+                      </button>
+                    )}
+                  </div>
                 </div>
               ))}
             </div>
@@ -997,24 +1020,39 @@ export default function EditorPage() {
                     }`}
                     onClick={() => dispatch(setSelectedElementId(el.id))}
                   >
-                    <span className="truncate">
+                    <span className={`truncate ${el.hidden ? 'opacity-50 line-through' : ''}`}>
                       {el.type === 'shape' || el.type === 'divider'
                         ? `shape · ${el.shapeKind || 'rect'}`
                         : `${el.type} · ${el.semanticRole || el.id}`}
                     </span>
-                    <button
-                      type="button"
-                      title={el.locked ? 'Unlock' : 'Lock'}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        dispatch(updateElement({ id: el.id, patch: { locked: !el.locked }, recordHistory: true }));
-                      }}
-                      className={`bg-transparent border-0 p-0.5 shrink-0 ${
-                        el.id === selectedElementId ? 'text-white' : 'text-slate-400 hover:text-slate-700'
-                      }`}
-                    >
-                      {el.locked ? <Lock size={11} /> : <Unlock size={11} />}
-                    </button>
+                    <div className="flex items-center gap-0.5 shrink-0">
+                      <button
+                        type="button"
+                        title={el.hidden ? 'Show' : 'Hide'}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          dispatch(updateElement({ id: el.id, patch: { hidden: !el.hidden }, recordHistory: true }));
+                        }}
+                        className={`bg-transparent border-0 p-0.5 ${
+                          el.id === selectedElementId ? 'text-white' : 'text-slate-400 hover:text-slate-700'
+                        }`}
+                      >
+                        {el.hidden ? <EyeOff size={11} /> : <Eye size={11} />}
+                      </button>
+                      <button
+                        type="button"
+                        title={el.locked ? 'Unlock' : 'Lock'}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          dispatch(updateElement({ id: el.id, patch: { locked: !el.locked }, recordHistory: true }));
+                        }}
+                        className={`bg-transparent border-0 p-0.5 ${
+                          el.id === selectedElementId ? 'text-white' : 'text-slate-400 hover:text-slate-700'
+                        }`}
+                      >
+                        {el.locked ? <Lock size={11} /> : <Unlock size={11} />}
+                      </button>
+                    </div>
                   </div>
                 ))}
             </div>

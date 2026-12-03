@@ -35,6 +35,16 @@ export interface ElementStyle {
   flipX?: boolean;
   flipY?: boolean;
   shadow?: boolean;
+  shadowPreset?: 'none' | 'soft' | 'medium' | 'deep' | 'hard' | 'glow' | 'inner' | 'custom';
+  shadowX?: number;
+  shadowY?: number;
+  shadowBlur?: number;
+  shadowSpread?: number;
+  shadowColor?: string;
+  shadowOpacity?: number;
+  shadowInset?: boolean;
+  blur?: number;
+  mixBlendMode?: 'normal' | 'multiply' | 'screen' | 'overlay' | 'darken' | 'lighten';
 }
 
 export type ShapeKind =
@@ -72,6 +82,8 @@ export interface DocumentElement {
   h: number;
   zIndex: number;
   locked?: boolean;
+  hidden?: boolean;
+  aspectRatioLocked?: boolean;
   text?: string;
   html?: string;
   src?: string;
