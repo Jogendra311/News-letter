@@ -245,38 +245,41 @@ function loadDatabase(): PortalDatabase {
     const initialDoc1Id = '22222222-2222-4222-8222-222222222201';
     const initialDoc2Id = '22222222-2222-4222-8222-222222222202';
 
-    const initialDocs: StoredDocument[] = [
-      {
-        id: initialDoc1Id,
-        title: 'DAID Newsletter — January to March 2026',
-        templateId: daidTpl.id,
-        templateName: daidTpl.templateName,
-        documentType: daidTpl.documentType,
-        languageMode: 'bilingual',
-        status: 'final',
-        editableContent: structuredClone(daidTpl.defaultContent),
-        layoutStructure: structuredClone(daidTpl.layoutStructure),
-        pageConfiguration: structuredClone(daidTpl.pageConfiguration),
-        version: 1,
-        createdAt: now,
-        updatedAt: now,
-      },
-      {
-        id: initialDoc2Id,
-        title: 'Multilingual Dashboard Rollout — State Circular',
-        templateId: govTpl.id,
-        templateName: govTpl.templateName,
-        documentType: govTpl.documentType,
-        languageMode: 'bilingual',
-        status: 'draft',
-        editableContent: structuredClone(govTpl.defaultContent),
-        layoutStructure: structuredClone(govTpl.layoutStructure),
-        pageConfiguration: structuredClone(govTpl.pageConfiguration),
-        version: 1,
-        createdAt: now,
-        updatedAt: now,
-      },
-    ];
+    const initialDocs: StoredDocument[] =
+      daidTpl && govTpl
+        ? [
+            {
+              id: initialDoc1Id,
+              title: 'DAID Newsletter — January to March 2026',
+              templateId: daidTpl.id,
+              templateName: daidTpl.templateName,
+              documentType: daidTpl.documentType,
+              languageMode: 'bilingual',
+              status: 'final',
+              editableContent: structuredClone(daidTpl.defaultContent),
+              layoutStructure: structuredClone(daidTpl.layoutStructure),
+              pageConfiguration: structuredClone(daidTpl.pageConfiguration),
+              version: 1,
+              createdAt: now,
+              updatedAt: now,
+            },
+            {
+              id: initialDoc2Id,
+              title: 'Multilingual Dashboard Rollout — State Circular',
+              templateId: govTpl.id,
+              templateName: govTpl.templateName,
+              documentType: govTpl.documentType,
+              languageMode: 'bilingual',
+              status: 'draft',
+              editableContent: structuredClone(govTpl.defaultContent),
+              layoutStructure: structuredClone(govTpl.layoutStructure),
+              pageConfiguration: structuredClone(govTpl.pageConfiguration),
+              version: 1,
+              createdAt: now,
+              updatedAt: now,
+            },
+          ]
+        : [];
 
     const initialVersions: StoredVersion[] = initialDocs.map((doc, idx) => ({
       versionId: idx + 1,
@@ -309,7 +312,7 @@ function loadDatabase(): PortalDatabase {
         updatedAt: now,
       },
       auditLogs: [],
-      nextVersionSeq: 3,
+      nextVersionSeq: initialVersions.length + 1,
       nextAuditSeq: 1,
     };
 
@@ -535,16 +538,116 @@ ${pagesMarkup}
 </html>`;
 }
 
+function svgShapePolygon(sides: number, offsetDeg = -90): string {
+  const pts: string[] = [];
+  for (let i = 0; i < sides; i++) {
+    const a = ((offsetDeg + (360 / sides) * i) * Math.PI) / 180;
+    pts.push(`${(50 + 46 * Math.cos(a)).toFixed(2)},${(50 + 46 * Math.sin(a)).toFixed(2)}`);
+  }
+  return pts.join(' ');
+}
+
+function svgStarPoints(count: number, outerR: number, innerR: number): string {
+  const pts: string[] = [];
+  const total = count * 2;
+  for (let i = 0; i < total; i++) {
+    const r = i % 2 === 0 ? outerR : innerR;
+    const a = ((-90 + (360 / total) * i) * Math.PI) / 180;
+    pts.push(`${(50 + r * Math.cos(a)).toFixed(2)},${(50 + r * Math.sin(a)).toFixed(2)}`);
+  }
+  return pts.join(' ');
+}
+
+function renderShapeHtml(el: DocumentElement, base: string): string {
+  const s = el.style || {};
+  const kind = el.shapeKind || (el.type === 'divider' ? 'line' : 'rect');
+  const op = s.opacity !== undefined ? `opacity:${s.opacity};` : '';
+  const flip = s.flipX || s.flipY ? `scale(${s.flipX ? -1 : 1},${s.flipY ? -1 : 1})` : '';
+  const rot = s.rotation ? `rotate(${s.rotation}deg)` : '';
+  const transformCss = rot || flip ? `transform:${[rot, flip].filter(Boolean).join(' ')};` : '';
+  const baseWithTransform = `${base.replace(/transform:[^;]+;/, '')}${transformCss}${op}`;
+
+  const isNone = s.fillType === 'none' || s.backgroundColor === 'transparent';
+  const isGrad = s.fillType === 'gradient' || (!s.fillType && Boolean(s.backgroundGradient));
+  const fillCol = isNone ? 'transparent' : escapeHtml(s.backgroundColor || '#6E479E');
+  const gradStart = escapeHtml(s.gradientStart || '#6E479E');
+  const gradEnd = escapeHtml(s.gradientEnd || '#D96497');
+  const gradAngle = Number(s.gradientAngle ?? 90);
+  const strokeW = Number(s.borderWidth ?? (kind === 'circle-ring' ? 6 : 0));
+  const strokeCol = escapeHtml(s.borderColor || '#3B1E66');
+  const strokeStyle = escapeHtml(s.borderStyle || 'solid');
+
+  if (kind === 'diagonal-stripes-teal' || kind === 'diagonal-stripes-gray') {
+    const fallback = kind === 'diagonal-stripes-teal' ? '#B9E5E3' : '#CBD5E1';
+    const col = s.backgroundColor && s.backgroundColor !== '#6E479E' ? escapeHtml(s.backgroundColor) : fallback;
+    return `<div style="${baseWithTransform}background-image:repeating-linear-gradient(-38deg,${col} 0px,${col} 6px,transparent 6px,transparent 15px);"></div>`;
+  }
+
+  if (kind === 'dot-grid') {
+    const pid = `dg_${escapeHtml(el.id)}`;
+    return `<div style="${baseWithTransform}"><svg width="100%" height="100%"><defs><pattern id="${pid}" width="14" height="14" patternUnits="userSpaceOnUse"><circle cx="4" cy="4" r="2.2" fill="${fillCol}"/></pattern></defs><rect width="100%" height="100%" fill="url(#${pid})"/></svg></div>`;
+  }
+
+  if (kind === 'line' || el.type === 'divider') {
+    const lineCol = s.backgroundColor && s.backgroundColor !== 'transparent' ? escapeHtml(s.backgroundColor) : strokeCol;
+    if (strokeStyle !== 'solid') {
+      return `<div style="${baseWithTransform}display:flex;align-items:center;"><div style="width:100%;height:0;border-top:${Math.max(2, el.h || 2)}px ${strokeStyle} ${lineCol};"></div></div>`;
+    }
+    const bg = isGrad ? `linear-gradient(${gradAngle}deg,${gradStart},${gradEnd})` : lineCol;
+    return `<div style="${baseWithTransform}background:${bg};border-radius:${escapeHtml(s.borderRadius || '0px')};"></div>`;
+  }
+
+  if (kind === 'rect' || kind === 'rounded-rect' || kind === 'pill' || kind === 'circle' || kind === 'circle-ring') {
+    const rad =
+      kind === 'circle' || kind === 'pill' || kind === 'circle-ring'
+        ? '9999px'
+        : escapeHtml(s.borderRadius || (kind === 'rounded-rect' ? '14px' : '0px'));
+    const bg = isNone
+      ? 'transparent'
+      : isGrad
+      ? escapeHtml(s.backgroundGradient || `linear-gradient(${gradAngle}deg,${gradStart},${gradEnd})`)
+      : fillCol;
+    const effStroke = kind === 'circle-ring' ? Math.max(2, strokeW) : strokeW;
+    const border = effStroke ? `border:${effStroke}px ${strokeStyle} ${strokeCol};` : '';
+    const shadow = s.shadow ? 'box-shadow:0 8px 22px rgba(15,23,42,0.16);' : '';
+    return `<div style="${baseWithTransform}background:${bg};${border}border-radius:${rad};${shadow}"></div>`;
+  }
+
+  const gid = `sg_${escapeHtml(el.id)}`;
+  const svgFill = isNone ? 'none' : isGrad ? `url(#${gid})` : fillCol;
+  const dash = strokeStyle === 'dashed' ? '6 4' : strokeStyle === 'dotted' ? '2 3' : '';
+  const strokeAttrs = `stroke="${strokeW ? strokeCol : 'none'}" stroke-width="${strokeW}" ${dash ? `stroke-dasharray="${dash}"` : ''} stroke-linejoin="round"`;
+
+  let bodySvg = '';
+  if (kind === 'triangle') bodySvg = `<polygon points="50,4 96,94 4,94" fill="${svgFill}" ${strokeAttrs}/>`;
+  else if (kind === 'diamond') bodySvg = `<polygon points="50,4 96,50 50,96 4,50" fill="${svgFill}" ${strokeAttrs}/>`;
+  else if (kind === 'pentagon') bodySvg = `<polygon points="${svgShapePolygon(5)}" fill="${svgFill}" ${strokeAttrs}/>`;
+  else if (kind === 'hexagon') bodySvg = `<polygon points="${svgShapePolygon(6, 0)}" fill="${svgFill}" ${strokeAttrs}/>`;
+  else if (kind === 'star') bodySvg = `<polygon points="${svgStarPoints(5, 47, 20)}" fill="${svgFill}" ${strokeAttrs}/>`;
+  else if (kind === 'seal-burst') bodySvg = `<polygon points="${svgStarPoints(12, 47, 36)}" fill="${svgFill}" ${strokeAttrs}/>`;
+  else if (kind === 'arrow') bodySvg = `<polygon points="4,34 62,34 62,12 96,50 62,88 62,66 4,66" fill="${svgFill}" ${strokeAttrs}/>`;
+  else if (kind === 'double-arrow') bodySvg = `<polygon points="4,50 28,16 28,36 72,36 72,16 96,50 72,84 72,64 28,64 28,84" fill="${svgFill}" ${strokeAttrs}/>`;
+  else if (kind === 'chevron') bodySvg = `<polygon points="4,10 74,10 96,50 74,90 4,90 26,50" fill="${svgFill}" ${strokeAttrs}/>`;
+  else if (kind === 'ribbon-wave') bodySvg = `<path d="M 0,18 Q 25,0 50,18 T 100,18 L 100,82 Q 75,100 50,82 T 0,82 Z" fill="${svgFill}" ${strokeAttrs}/>`;
+  else if (kind === 'arch') bodySvg = `<path d="M 4,96 L 4,50 A 46,46 0 0 1 96,50 L 96,96 Z" fill="${svgFill}" ${strokeAttrs}/>`;
+  else if (kind === 'corner-bracket') {
+    const col = strokeW ? strokeCol : fillCol === 'none' ? '#6E479E' : fillCol;
+    bodySvg = `<g fill="none" stroke="${col}" stroke-width="${Math.max(4, strokeW || 5)}"><path d="M4,28 L4,4 L28,4"/><path d="M72,4 L96,4 L96,28"/><path d="M4,72 L4,96 L28,96"/><path d="M72,96 L96,96 L96,72"/></g>`;
+  } else if (kind === 'callout-bubble') {
+    bodySvg = `<path d="M 10,8 H 90 A 6,6 0 0 1 96,14 V 72 A 6,6 0 0 1 90,78 H 42 L 22,96 L 26,78 H 10 A 6,6 0 0 1 4,72 V 14 A 6,6 0 0 1 10,8 Z" fill="${svgFill}" ${strokeAttrs}/>`;
+  } else {
+    bodySvg = `<rect x="0" y="0" width="100" height="100" fill="${svgFill}" ${strokeAttrs}/>`;
+  }
+
+  return `<div style="${baseWithTransform}"><svg viewBox="0 0 100 100" preserveAspectRatio="none" width="100%" height="100%"><defs><linearGradient id="${gid}" x1="0%" y1="0%" x2="100%" y2="0%"><stop offset="0%" stop-color="${gradStart}"/><stop offset="100%" stop-color="${gradEnd}"/></linearGradient></defs>${bodySvg}</svg></div>`;
+}
+
 function renderElementHtml(el: DocumentElement): string {
   const s = el.style || {};
   const rot = s.rotation ? `transform:rotate(${s.rotation}deg);` : '';
   const base = `position:absolute;left:${el.x}px;top:${el.y}px;width:${el.w}px;height:${el.h}px;z-index:${el.zIndex || 1};${rot}`;
   if (el.type === 'shape' || el.type === 'divider') {
-    const bg = s.backgroundGradient || s.backgroundColor || '#6E479E';
-    const border = s.borderWidth ? `border:${s.borderWidth}px solid ${s.borderColor || '#fff'};` : '';
-    const rad = s.borderRadius ? `border-radius:${s.borderRadius};` : '';
-    const op = s.opacity !== undefined ? `opacity:${s.opacity};` : '';
-    return `<div style="${base}background:${bg};${border}${rad}${op}"></div>`;
+    return renderShapeHtml(el, base);
   }
   if (el.type === 'text' || el.type === 'header' || el.type === 'footer') {
     const content = sanitizeHtmlFragment(el.html || escapeHtml(el.text || ''));

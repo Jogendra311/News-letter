@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
@@ -15,13 +15,16 @@ import {
   BookmarkPlus,
   Type,
   Heading1,
-  Square,
-  Minus,
   Table as TableIcon,
   BarChart3,
-  Plus,
   Trash2,
   Upload,
+  MousePointer2,
+  Grid3X3,
+  Magnet,
+  Lock,
+  Unlock,
+  Shapes,
 } from 'lucide-react';
 import {
   loadDocumentForEdit,
@@ -38,6 +41,8 @@ import {
   updateElement,
   applySharedDesignToAllPages,
   deleteElement,
+  alignElement,
+  reorderElement,
   duplicateElement,
   copySelectedElement,
   pasteElement,
@@ -50,6 +55,8 @@ import { fetchTemplates } from '../store/templatesSlice';
 import { fetchAssets, uploadAsset } from '../store/assetsSlice';
 import { documentsApi, resolveAssetUrl, templatesApi } from '../api/client';
 import { getPageDimensions } from '../components/renderer/DocumentPageRenderer';
+import { ShapeToolIcon } from '../components/renderer/ShapeVisual';
+import { ALL_SHAPE_ITEMS, SHAPE_CATEGORIES, createShapeElement } from '../shared/shapeCatalog';
 import EditableCanvasElement from '../components/editor/EditableCanvasElement';
 import PropertiesPanel from '../components/editor/PropertiesPanel';
 import SwitchTemplateModal from '../components/editor/SwitchTemplateModal';
@@ -85,6 +92,15 @@ export default function EditorPage() {
   const [customTplName, setCustomTplName] = useState('');
   const [toastMsg, setToastMsg] = useState('');
 
+  // Figma-style canvas tool state
+  const [activeTool, setActiveTool] = useState({ mode: 'select', shapeMeta: null, isHeading: false });
+  const [snapEnabled, setSnapEnabled] = useState(true);
+  const [showGrid, setShowGrid] = useState(false);
+  const [snapGuides, setSnapGuides] = useState([]);
+  const [drawBox, setDrawBox] = useState(null);
+  const [showAllShapesMenu, setShowAllShapesMenu] = useState(false);
+  const canvasSheetRef = useRef(null);
+
   useEffect(() => {
     if (id) {
       dispatch(loadDocumentForEdit(id));
@@ -102,7 +118,10 @@ export default function EditorPage() {
     return () => clearTimeout(timer);
   }, [doc, isDirty, saveStatus, autosaveMs, dispatch]);
 
-  // Keyboard shortcuts
+  const activePageForKeys = doc?.editableContent?.pages?.[activePageIndex] || doc?.editableContent?.pages?.[0];
+  const selectedElForKeys = activePageForKeys?.elements?.find((el) => el.id === selectedElementId) || null;
+
+  // Keyboard shortcuts (Select, Shape tools, Nudge, Layer order, Undo/Redo, Duplicate, Copy/Paste)
   useEffect(() => {
     const onKeyDown = (e) => {
       const target = e.target;
@@ -120,6 +139,39 @@ export default function EditorPage() {
 
       if (isTyping) return;
 
+      if (e.key === 'Escape') {
+        setActiveTool({ mode: 'select', shapeMeta: null, isHeading: false });
+        setShowAllShapesMenu(false);
+        return;
+      }
+
+      if (!e.ctrlKey && !e.metaKey && !e.altKey) {
+        const keyLower = e.key.toLowerCase();
+        if (keyLower === 'v') {
+          setActiveTool({ mode: 'select', shapeMeta: null, isHeading: false });
+          return;
+        }
+        if (keyLower === 't') {
+          setActiveTool({ mode: 'text', shapeMeta: null, isHeading: false });
+          return;
+        }
+        if (keyLower === 'r') {
+          const rectMeta = ALL_SHAPE_ITEMS.find((i) => i.kind === 'rect');
+          setActiveTool({ mode: 'shape', shapeMeta: rectMeta, isHeading: false });
+          return;
+        }
+        if (keyLower === 'o') {
+          const circleMeta = ALL_SHAPE_ITEMS.find((i) => i.kind === 'circle');
+          setActiveTool({ mode: 'shape', shapeMeta: circleMeta, isHeading: false });
+          return;
+        }
+        if (keyLower === 'l') {
+          const lineMeta = ALL_SHAPE_ITEMS.find((i) => i.kind === 'line');
+          setActiveTool({ mode: 'shape', shapeMeta: lineMeta, isHeading: false });
+          return;
+        }
+      }
+
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !e.shiftKey) {
         e.preventDefault();
         dispatch(undoEdit());
@@ -135,15 +187,40 @@ export default function EditorPage() {
       } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'v') {
         e.preventDefault();
         dispatch(pasteElement());
-      } else if ((e.key === 'Delete' || e.key === 'Backspace') && selectedElementId) {
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'd' && selectedElementId) {
+        e.preventDefault();
+        dispatch(duplicateElement(selectedElementId));
+      } else if ((e.ctrlKey || e.metaKey) && e.key === ']' && selectedElementId) {
+        e.preventDefault();
+        dispatch(reorderElement({ id: selectedElementId, direction: 'forward' }));
+      } else if ((e.ctrlKey || e.metaKey) && e.key === '[' && selectedElementId) {
+        e.preventDefault();
+        dispatch(reorderElement({ id: selectedElementId, direction: 'backward' }));
+      } else if ((e.key === 'Delete' || e.key === 'Backspace') && selectedElementId && !selectedElForKeys?.locked) {
         e.preventDefault();
         dispatch(deleteElement(selectedElementId));
+      } else if (
+        selectedElForKeys &&
+        !selectedElForKeys.locked &&
+        ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)
+      ) {
+        e.preventDefault();
+        const step = e.shiftKey ? 10 : 1;
+        const dx = e.key === 'ArrowRight' ? step : e.key === 'ArrowLeft' ? -step : 0;
+        const dy = e.key === 'ArrowDown' ? step : e.key === 'ArrowUp' ? -step : 0;
+        dispatch(
+          updateElement({
+            id: selectedElForKeys.id,
+            patch: { x: selectedElForKeys.x + dx, y: selectedElForKeys.y + dy },
+            recordHistory: true,
+          })
+        );
       }
     };
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [dispatch, selectedElementId]);
+  }, [dispatch, selectedElementId, selectedElForKeys]);
 
   if (loading) {
     return (
@@ -173,16 +250,16 @@ export default function EditorPage() {
   const pageDims = getPageDimensions(doc.pageConfiguration);
   const gridSnap = doc.layoutStructure?.gridSnapPx || 4;
 
-  const insertTextBox = (isHeading = false) => {
+  const insertTextBox = (isHeading = false, coords = {}) => {
     const isHi = activePage?.language === 'hi';
     dispatch(
       addElement({
         type: 'text',
         semanticRole: isHeading ? 'title' : 'body',
-        x: 64,
-        y: 120,
-        w: 420,
-        h: isHeading ? 48 : 96,
+        x: Math.round(coords.x ?? 64),
+        y: Math.round(coords.y ?? 120),
+        w: Math.round(coords.w ?? 420),
+        h: Math.round(coords.h ?? (isHeading ? 48 : 96)),
         zIndex: (activePage?.elements?.length || 1) + 5,
         text: isHeading ? (isHi ? 'नया शीर्षक' : 'New Heading') : isHi ? 'यहाँ अपना पाठ लिखें...' : 'Double-click to edit text...',
         html: isHeading
@@ -201,24 +278,17 @@ export default function EditorPage() {
     );
   };
 
-  const insertShape = (isLine = false) => {
-    dispatch(
-      addElement({
-        type: isLine ? 'divider' : 'shape',
-        semanticRole: 'decoration',
-        x: 64,
-        y: 220,
-        w: isLine ? 500 : 180,
-        h: isLine ? 2 : 70,
-        zIndex: (activePage?.elements?.length || 1) + 2,
-        shapeKind: isLine ? 'line' : 'rect',
-        style: {
-          backgroundColor: isLine ? '#CBD5E1' : '#6E479E',
-          borderRadius: isLine ? '0px' : '10px',
-          opacity: 1,
-        },
-      })
+  const insertShapeImmediate = (shapeMeta) => {
+    const el = createShapeElement(
+      shapeMeta,
+      {
+        x: shapeMeta.kind === 'ribbon-wave' ? 0 : 80 + ((activePage?.elements?.length || 0) % 5) * 16,
+        y: 120 + ((activePage?.elements?.length || 0) % 6) * 18,
+      },
+      (activePage?.elements?.length || 1) + 2
     );
+    dispatch(addElement(el));
+    setShowAllShapesMenu(false);
   };
 
   const insertTable = () => {
@@ -298,6 +368,84 @@ export default function EditorPage() {
     e.target.value = '';
   };
 
+  const handleCanvasPointerDown = (e) => {
+    setShowAllShapesMenu(false);
+    if (activeTool.mode === 'select') {
+      dispatch(setSelectedElementId(null));
+      return;
+    }
+
+    if (!canvasSheetRef.current) return;
+    e.stopPropagation();
+    const rect = canvasSheetRef.current.getBoundingClientRect();
+    const snapVal = (v) => (snapEnabled ? Math.round(v / gridSnap) * gridSnap : Math.round(v));
+    const startX = snapVal((e.clientX - rect.left) / zoom);
+    const startY = snapVal((e.clientY - rect.top) / zoom);
+
+    setDrawBox({ x: startX, y: startY, w: 0, h: 0 });
+
+    let latestBox = { x: startX, y: startY, w: 0, h: 0 };
+
+    const handleMove = (mv) => {
+      const currX = snapVal((mv.clientX - rect.left) / zoom);
+      const currY = snapVal((mv.clientY - rect.top) / zoom);
+      let dx = currX - startX;
+      let dy = currY - startY;
+
+      if (mv.shiftKey) {
+        const size = Math.max(Math.abs(dx), Math.abs(dy));
+        dx = dx >= 0 ? size : -size;
+        dy = dy >= 0 ? size : -size;
+      }
+
+      latestBox = {
+        x: dx >= 0 ? startX : startX + dx,
+        y: dy >= 0 ? startY : startY + dy,
+        w: Math.abs(dx),
+        h: Math.abs(dy),
+      };
+      setDrawBox(latestBox);
+    };
+
+    const handleUp = () => {
+      window.removeEventListener('pointermove', handleMove);
+      window.removeEventListener('pointerup', handleUp);
+      setDrawBox(null);
+
+      const dragged = latestBox.w > 10 || latestBox.h > 10;
+      if (activeTool.mode === 'text') {
+        insertTextBox(activeTool.isHeading, {
+          x: dragged ? latestBox.x : Math.max(20, startX - 160),
+          y: dragged ? latestBox.y : Math.max(20, startY - 24),
+          w: dragged ? Math.max(80, latestBox.w) : 340,
+          h: dragged ? Math.max(36, latestBox.h) : activeTool.isHeading ? 48 : 96,
+        });
+      } else if (activeTool.mode === 'shape' && activeTool.shapeMeta) {
+        const meta = activeTool.shapeMeta;
+        const isLine = meta.kind === 'line';
+        const coords = dragged
+          ? {
+              x: latestBox.x,
+              y: latestBox.y,
+              w: Math.max(16, latestBox.w),
+              h: isLine ? Math.max(3, Math.min(24, latestBox.h || 4)) : Math.max(16, latestBox.h),
+            }
+          : {
+              x: Math.max(16, startX - Math.round((meta.defaultW || 140) / 2)),
+              y: Math.max(16, startY - Math.round((meta.defaultH || 80) / 2)),
+              w: meta.defaultW || 140,
+              h: meta.defaultH || 80,
+            };
+        dispatch(addElement(createShapeElement(meta, coords, (activePage?.elements?.length || 1) + 2)));
+      }
+
+      setActiveTool({ mode: 'select', shapeMeta: null, isHeading: false });
+    };
+
+    window.addEventListener('pointermove', handleMove);
+    window.addEventListener('pointerup', handleUp);
+  };
+
   const handleConfirmSwitchTemplate = async ({ targetTemplateId, contentStrategy, saveMode }) => {
     if (isDirty) {
       await dispatch(saveEditorDocument({ createVersionSnapshot: true, changeSummary: 'Pre-template-switch backup' })).unwrap();
@@ -334,10 +482,21 @@ export default function EditorPage() {
     setToastMsg('Saved current document layout as a reusable template.');
   };
 
+  const quickTools = [
+    { kind: 'rect', label: 'Rectangle (R)' },
+    { kind: 'circle', label: 'Circle / Ellipse (O)' },
+    { kind: 'line', label: 'Line (L)' },
+    { kind: 'arrow', label: 'Arrow' },
+    { kind: 'star', label: 'Star' },
+    { kind: 'hexagon', label: 'Hexagon' },
+    { kind: 'seal-burst', label: 'Official Seal' },
+    { kind: 'ribbon-wave', label: 'Wave Banner' },
+  ];
+
   return (
     <div className="h-screen flex flex-col bg-[#EDF0F5] text-slate-900 overflow-hidden no-print">
-      {/* Top Workspace Toolbar */}
-      <header className="bg-white border-b border-slate-200 px-3 py-2 flex flex-wrap items-center justify-between gap-2 shrink-0 z-20">
+      {/* Top Document Bar */}
+      <header className="bg-white border-b border-slate-200 px-3 py-2 flex flex-wrap items-center justify-between gap-2 shrink-0 z-30">
         <div className="flex items-center gap-2 min-w-0">
           <button
             type="button"
@@ -352,7 +511,7 @@ export default function EditorPage() {
           <input
             type="text"
             className="form-control form-control-sm fw-semibold"
-            style={{ width: '240px', maxWidth: '34vw' }}
+            style={{ width: '230px', maxWidth: '30vw' }}
             value={doc.title}
             onChange={(e) => dispatch(updateDocumentMeta({ title: e.target.value }))}
             aria-label="Document Title"
@@ -360,10 +519,10 @@ export default function EditorPage() {
 
           <select
             className="form-select form-select-sm text-xs"
-            style={{ width: '140px' }}
+            style={{ width: '136px' }}
             value={doc.languageMode}
             onChange={(e) => dispatch(updateDocumentMeta({ languageMode: e.target.value }))}
-            title="Document Language Mode (preserves existing content without auto-translating)"
+            title="Document Language Mode"
           >
             <option value="bilingual">Hindi + English</option>
             <option value="hi">Hindi (हिन्दी)</option>
@@ -372,7 +531,7 @@ export default function EditorPage() {
 
           <select
             className="form-select form-select-sm text-xs"
-            style={{ width: '105px' }}
+            style={{ width: '100px' }}
             value={doc.status}
             onChange={(e) => dispatch(updateDocumentMeta({ status: e.target.value }))}
           >
@@ -384,7 +543,6 @@ export default function EditorPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
-          {/* Undo / Redo */}
           <button
             type="button"
             disabled={past.length === 0}
@@ -404,7 +562,6 @@ export default function EditorPage() {
             <Redo2 size={14} />
           </button>
 
-          {/* Zoom */}
           <div className="d-inline-flex align-items-center border rounded px-1 bg-slate-50">
             <button
               type="button"
@@ -501,6 +658,139 @@ export default function EditorPage() {
         </div>
       </header>
 
+      {/* Figma-Style Design Tool Strip */}
+      <div className="bg-slate-50 border-b border-slate-200 px-3 py-1.5 flex flex-wrap items-center justify-between gap-2 shrink-0 z-20 relative">
+        <div className="flex flex-wrap items-center gap-1">
+          <button
+            type="button"
+            onClick={() => setActiveTool({ mode: 'select', shapeMeta: null, isHeading: false })}
+            title="Move / Select Tool (V)"
+            className={`btn btn-sm d-flex align-items-center gap-1 px-2.5 py-1 text-xs ${
+              activeTool.mode === 'select' ? 'text-white' : 'btn-outline-secondary bg-white'
+            }`}
+            style={activeTool.mode === 'select' ? { backgroundColor: '#5B3B8C', borderColor: '#5B3B8C' } : undefined}
+          >
+            <MousePointer2 size={13} />
+            <span>Select</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTool({ mode: 'text', shapeMeta: null, isHeading: false })}
+            title="Draw Text Box on Canvas (T)"
+            className={`btn btn-sm d-flex align-items-center gap-1 px-2.5 py-1 text-xs ${
+              activeTool.mode === 'text' ? 'text-white' : 'btn-outline-secondary bg-white'
+            }`}
+            style={activeTool.mode === 'text' ? { backgroundColor: '#5B3B8C', borderColor: '#5B3B8C' } : undefined}
+          >
+            <Type size={13} />
+            <span>Text</span>
+          </button>
+
+          <div className="vr mx-1 text-slate-300" />
+
+          {quickTools.map((qt) => {
+            const meta = ALL_SHAPE_ITEMS.find((i) => i.kind === qt.kind);
+            if (!meta) return null;
+            const isActive = activeTool.mode === 'shape' && activeTool.shapeMeta?.kind === qt.kind;
+            return (
+              <button
+                key={qt.kind}
+                type="button"
+                title={`Draw ${qt.label} (click & drag on canvas)`}
+                onClick={() => setActiveTool({ mode: 'shape', shapeMeta: meta, isHeading: false })}
+                className={`btn btn-sm d-flex align-items-center justify-content-center p-1.5 ${
+                  isActive ? 'text-white' : 'btn-outline-secondary bg-white'
+                }`}
+                style={isActive ? { backgroundColor: '#5B3B8C', borderColor: '#5B3B8C' } : undefined}
+              >
+                <ShapeToolIcon kind={qt.kind} active={isActive} />
+              </button>
+            );
+          })}
+
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => setShowAllShapesMenu((v) => !v)}
+              className="btn btn-sm btn-outline-secondary bg-white d-flex align-items-center gap-1 px-2 py-1 text-xs"
+            >
+              <Shapes size={13} />
+              <span>All Shapes ({ALL_SHAPE_ITEMS.length})</span>
+            </button>
+
+            {showAllShapesMenu && (
+              <div
+                className="position-absolute bg-white border border-slate-200 rounded-xl shadow-xl p-3 mt-1 z-50"
+                style={{ width: '360px', left: 0 }}
+              >
+                <div className="flex items-center justify-between mb-2 pb-1.5 border-b border-slate-100">
+                  <span className="text-xs font-bold text-slate-800">Select Shape to Draw on Canvas</span>
+                  <span className="text-[11px] text-slate-500">Click or Drag</span>
+                </div>
+                <div className="space-y-3 max-h-80 overflow-y-auto pr-1">
+                  {SHAPE_CATEGORIES.map((cat) => (
+                    <div key={cat.id}>
+                      <div className="text-[11px] font-semibold text-slate-500 mb-1.5">{cat.label}</div>
+                      <div className="grid grid-cols-3 gap-1.5">
+                        {cat.items.map((item) => (
+                          <button
+                            key={item.kind}
+                            type="button"
+                            onClick={() => {
+                              setActiveTool({ mode: 'shape', shapeMeta: item, isHeading: false });
+                              setShowAllShapesMenu(false);
+                            }}
+                            className="btn btn-sm btn-outline-secondary d-flex flex-column align-items-center justify-content-center gap-1 py-2 px-1 text-[11px] bg-slate-50 hover:bg-[#F3EFFA]"
+                          >
+                            <ShapeToolIcon kind={item.kind} />
+                            <span className="truncate w-100 text-center">{item.label}</span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2">
+          {activeTool.mode !== 'select' && (
+            <span className="text-xs font-medium text-[#5B3B8C] bg-[#F3EFFA] px-2.5 py-1 rounded">
+              {activeTool.mode === 'text'
+                ? 'Drag on page to place Text Box (Esc to cancel)'
+                : `Drag on page to draw ${activeTool.shapeMeta?.label} · Hold Shift for 1:1 · Esc to cancel`}
+            </span>
+          )}
+
+          <button
+            type="button"
+            onClick={() => setSnapEnabled((v) => !v)}
+            className={`btn btn-sm d-flex align-items-center gap-1 px-2 py-1 text-xs ${
+              snapEnabled ? 'btn-dark' : 'btn-outline-secondary bg-white'
+            }`}
+            title="Toggle Smart Snap Guides"
+          >
+            <Magnet size={13} />
+            <span>Snap</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setShowGrid((v) => !v)}
+            className={`btn btn-sm d-flex align-items-center gap-1 px-2 py-1 text-xs ${
+              showGrid ? 'btn-dark' : 'btn-outline-secondary bg-white'
+            }`}
+            title="Toggle Page Alignment Grid"
+          >
+            <Grid3X3 size={13} />
+            <span>Grid</span>
+          </button>
+        </div>
+      </div>
+
       {toastMsg && (
         <div className="bg-emerald-50 border-b border-emerald-200 px-4 py-1.5 text-xs text-emerald-800 flex items-center justify-between">
           <span>{toastMsg}</span>
@@ -529,8 +819,8 @@ export default function EditorPage() {
 
       {/* Main 3-Column Editor Workspace */}
       <div className="flex-1 flex min-h-0 overflow-hidden">
-        {/* Left Insert & Pages Rail */}
-        <aside className="w-60 bg-white border-r border-slate-200 flex flex-col overflow-y-auto shrink-0">
+        {/* Left Insert, Shapes Library & Layers Rail */}
+        <aside className="w-64 bg-white border-r border-slate-200 flex flex-col overflow-y-auto shrink-0">
           {/* Pages */}
           <div className="p-3 border-b border-slate-200 space-y-2">
             <div className="flex items-center justify-between">
@@ -587,9 +877,9 @@ export default function EditorPage() {
             </div>
           </div>
 
-          {/* Insert Elements */}
+          {/* Content Blocks */}
           <div className="p-3 border-b border-slate-200 space-y-2">
-            <div className="text-xs font-bold text-slate-700">Insert Elements</div>
+            <div className="text-xs font-bold text-slate-700">Insert Blocks</div>
             <div className="grid grid-cols-2 gap-1.5">
               <button
                 type="button"
@@ -609,22 +899,6 @@ export default function EditorPage() {
               </button>
               <button
                 type="button"
-                onClick={() => insertShape(false)}
-                className="btn btn-sm btn-outline-secondary d-flex align-items-center gap-1.5 text-xs justify-content-start"
-              >
-                <Square size={13} />
-                <span>Shape</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => insertShape(true)}
-                className="btn btn-sm btn-outline-secondary d-flex align-items-center gap-1.5 text-xs justify-content-start"
-              >
-                <Minus size={13} />
-                <span>Divider</span>
-              </button>
-              <button
-                type="button"
                 onClick={insertTable}
                 className="btn btn-sm btn-outline-secondary d-flex align-items-center gap-1.5 text-xs justify-content-start"
               >
@@ -639,6 +913,35 @@ export default function EditorPage() {
                 <BarChart3 size={13} />
                 <span>Stat Cards</span>
               </button>
+            </div>
+          </div>
+
+          {/* Complete Shapes & Newsletter Graphics Palette */}
+          <div className="p-3 border-b border-slate-200 space-y-2.5">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-bold text-slate-700">Shapes &amp; Graphics</span>
+              <span className="text-[10px] text-slate-400">Click to insert</span>
+            </div>
+            <div className="space-y-2.5">
+              {SHAPE_CATEGORIES.map((cat) => (
+                <div key={cat.id}>
+                  <div className="text-[10px] font-semibold text-slate-500 mb-1">{cat.label}</div>
+                  <div className="grid grid-cols-3 gap-1">
+                    {cat.items.map((item) => (
+                      <button
+                        key={item.kind}
+                        type="button"
+                        onClick={() => insertShapeImmediate(item)}
+                        title={`Insert ${item.label}`}
+                        className="btn btn-sm btn-outline-secondary d-flex flex-column align-items-center justify-content-center gap-1 py-1.5 px-1 text-[10px] bg-slate-50 hover:bg-[#F3EFFA] hover:border-[#5B3B8C]"
+                      >
+                        <ShapeToolIcon kind={item.kind} />
+                        <span className="truncate w-100 text-center">{item.label}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ))}
             </div>
           </div>
 
@@ -676,27 +979,43 @@ export default function EditorPage() {
             </div>
           </div>
 
-          {/* Element Layers */}
+          {/* Interactive Layers Panel */}
           <div className="p-3 space-y-1.5">
             <div className="text-xs font-bold text-slate-700">
-              Page Elements ({activePage?.elements?.length || 0})
+              Layers ({activePage?.elements?.length || 0})
             </div>
             <div className="space-y-1 max-h-56 overflow-y-auto">
               {[...(activePage?.elements || [])]
                 .sort((a, b) => (b.zIndex || 1) - (a.zIndex || 1))
                 .map((el) => (
-                  <button
+                  <div
                     key={el.id}
-                    type="button"
-                    onClick={() => dispatch(setSelectedElementId(el.id))}
-                    className={`w-full text-left px-2 py-1 rounded text-[11px] border-0 truncate ${
+                    className={`flex items-center justify-between gap-1 px-2 py-1 rounded text-[11px] cursor-pointer ${
                       el.id === selectedElementId
                         ? 'bg-[#5B3B8C] text-white'
                         : 'bg-slate-50 text-slate-700 hover:bg-slate-100'
                     }`}
+                    onClick={() => dispatch(setSelectedElementId(el.id))}
                   >
-                    {el.type} · {el.semanticRole || el.id}
-                  </button>
+                    <span className="truncate">
+                      {el.type === 'shape' || el.type === 'divider'
+                        ? `shape · ${el.shapeKind || 'rect'}`
+                        : `${el.type} · ${el.semanticRole || el.id}`}
+                    </span>
+                    <button
+                      type="button"
+                      title={el.locked ? 'Unlock' : 'Lock'}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        dispatch(updateElement({ id: el.id, patch: { locked: !el.locked }, recordHistory: true }));
+                      }}
+                      className={`bg-transparent border-0 p-0.5 shrink-0 ${
+                        el.id === selectedElementId ? 'text-white' : 'text-slate-400 hover:text-slate-700'
+                      }`}
+                    >
+                      {el.locked ? <Lock size={11} /> : <Unlock size={11} />}
+                    </button>
+                  </div>
                 ))}
             </div>
           </div>
@@ -705,7 +1024,12 @@ export default function EditorPage() {
         {/* Center Interactive Document Canvas */}
         <div
           className="flex-1 overflow-auto p-6 md:p-10 flex justify-center items-start"
-          onPointerDown={() => dispatch(setSelectedElementId(null))}
+          onPointerDown={() => {
+            setShowAllShapesMenu(false);
+            if (activeTool.mode === 'select') {
+              dispatch(setSelectedElementId(null));
+            }
+          }}
         >
           <div
             style={{
@@ -716,15 +1040,22 @@ export default function EditorPage() {
             }}
           >
             <div
+              ref={canvasSheetRef}
+              onPointerDown={handleCanvasPointerDown}
               style={{
                 width: `${pageDims.w}px`,
                 height: `${pageDims.h}px`,
                 transform: `scale(${zoom})`,
                 transformOrigin: 'top left',
                 backgroundColor: activePage?.backgroundColor || '#FFFFFF',
+                backgroundImage: showGrid
+                  ? 'linear-gradient(to right, rgba(100,116,139,0.12) 1px, transparent 1px), linear-gradient(to bottom, rgba(100,116,139,0.12) 1px, transparent 1px)'
+                  : undefined,
+                backgroundSize: showGrid ? '20px 20px' : undefined,
                 position: 'relative',
                 boxShadow: '0 8px 30px rgba(15, 23, 42, 0.14)',
                 overflow: 'hidden',
+                cursor: activeTool.mode !== 'select' ? 'crosshair' : 'default',
               }}
             >
               {(activePage?.elements || []).map((el) => (
@@ -734,12 +1065,81 @@ export default function EditorPage() {
                   isSelected={el.id === selectedElementId}
                   zoom={zoom}
                   gridSnap={gridSnap}
+                  snapEnabled={snapEnabled}
+                  allElements={activePage?.elements || []}
+                  pageDims={pageDims}
+                  disabledInteraction={activeTool.mode !== 'select'}
                   onSelect={(elId) => dispatch(setSelectedElementId(elId))}
                   onUpdate={(elId, patch, recordHistory) =>
                     dispatch(updateElement({ id: elId, patch, recordHistory }))
                   }
+                  onSnapGuidesChange={setSnapGuides}
                 />
               ))}
+
+              {/* Smart Snap Alignment Guides */}
+              {snapGuides.map((g, idx) =>
+                g.axis === 'x' ? (
+                  <div
+                    key={`gx-${idx}`}
+                    style={{
+                      position: 'absolute',
+                      left: `${g.pos}px`,
+                      top: 0,
+                      bottom: 0,
+                      width: '1px',
+                      backgroundColor: '#EC4899',
+                      zIndex: 999,
+                      pointerEvents: 'none',
+                    }}
+                  />
+                ) : (
+                  <div
+                    key={`gy-${idx}`}
+                    style={{
+                      position: 'absolute',
+                      top: `${g.pos}px`,
+                      left: 0,
+                      right: 0,
+                      height: '1px',
+                      backgroundColor: '#EC4899',
+                      zIndex: 999,
+                      pointerEvents: 'none',
+                    }}
+                  />
+                )
+              )}
+
+              {/* Live Figma-Style Rubberband Draw Preview */}
+              {drawBox && (
+                <div
+                  style={{
+                    position: 'absolute',
+                    left: `${drawBox.x}px`,
+                    top: `${drawBox.y}px`,
+                    width: `${Math.max(2, drawBox.w)}px`,
+                    height: `${Math.max(2, drawBox.h)}px`,
+                    border: '1.5px dashed #5B3B8C',
+                    backgroundColor: 'rgba(91, 59, 140, 0.12)',
+                    zIndex: 1000,
+                    pointerEvents: 'none',
+                  }}
+                >
+                  <div
+                    className="px-1.5 py-0.5 text-white rounded font-mono-tabular"
+                    style={{
+                      position: 'absolute',
+                      bottom: '-22px',
+                      right: 0,
+                      fontSize: '10px',
+                      backgroundColor: '#5B3B8C',
+                      whiteSpace: 'nowrap',
+                    }}
+                  >
+                    {Math.round(drawBox.w)} × {Math.round(drawBox.h)}
+                  </div>
+                </div>
+              )}
             </div>
           </div>
         </div>
@@ -756,6 +1156,17 @@ export default function EditorPage() {
             }
             onDeleteElement={(elId) => dispatch(deleteElement(elId))}
             onDuplicateElement={(elId) => dispatch(duplicateElement(elId))}
+            onAlignElement={(elId, alignment) =>
+              dispatch(
+                alignElement({
+                  id: elId,
+                  alignment,
+                  pageWidth: pageDims.w,
+                  pageHeight: pageDims.h,
+                })
+              )
+            }
+            onReorderElement={(elId, direction) => dispatch(reorderElement({ id: elId, direction }))}
             onApplySharedToAllPages={(elId) => {
               dispatch(applySharedDesignToAllPages(elId));
               setToastMsg('Applied design change to both Hindi and English pages.');

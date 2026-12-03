@@ -207,6 +207,39 @@ const editorSlice = createSlice({
         state.selectedElementId = null;
       }
     },
+    alignElement: (state, action) => {
+      if (!state.doc) return;
+      const { id, alignment, pageWidth, pageHeight } = action.payload;
+      const page = state.doc.editableContent?.pages?.[state.activePageIndex];
+      if (!page) return;
+      const el = page.elements.find((e) => e.id === id);
+      if (!el || el.locked) return;
+      pushUndoSnapshot(state);
+      if (alignment === 'left') el.x = 0;
+      else if (alignment === 'center-h') el.x = Math.round((pageWidth - el.w) / 2);
+      else if (alignment === 'right') el.x = Math.round(pageWidth - el.w);
+      else if (alignment === 'top') el.y = 0;
+      else if (alignment === 'center-v') el.y = Math.round((pageHeight - el.h) / 2);
+      else if (alignment === 'bottom') el.y = Math.round(pageHeight - el.h);
+    },
+    reorderElement: (state, action) => {
+      if (!state.doc) return;
+      const { id, direction } = action.payload; // 'front' | 'back' | 'forward' | 'backward'
+      const page = state.doc.editableContent?.pages?.[state.activePageIndex];
+      if (!page || !page.elements?.length) return;
+      pushUndoSnapshot(state);
+      const sorted = [...page.elements].sort((a, b) => (a.zIndex || 1) - (b.zIndex || 1));
+      const idx = sorted.findIndex((e) => e.id === id);
+      if (idx === -1) return;
+      const [item] = sorted.splice(idx, 1);
+      if (direction === 'front') sorted.push(item);
+      else if (direction === 'back') sorted.unshift(item);
+      else if (direction === 'forward') sorted.splice(Math.min(sorted.length, idx + 1), 0, item);
+      else if (direction === 'backward') sorted.splice(Math.max(0, idx - 1), 0, item);
+      sorted.forEach((el, i) => {
+        el.zIndex = i + 1;
+      });
+    },
     duplicateElement: (state, action) => {
       if (!state.doc) return;
       const page = state.doc.editableContent?.pages?.[state.activePageIndex];
@@ -336,6 +369,8 @@ export const {
   updateElement,
   applySharedDesignToAllPages,
   deleteElement,
+  alignElement,
+  reorderElement,
   duplicateElement,
   copySelectedElement,
   pasteElement,

@@ -129,6 +129,30 @@ export default function DashboardPage() {
               <div key={n} className="portal-card p-4 h-56 animate-pulse bg-slate-100" />
             ))}
           </div>
+        ) : templates.length === 0 ? (
+          <div className="portal-card p-8 text-center">
+            <div className="text-sm font-medium text-slate-800">No templates available</div>
+            <p className="text-xs text-slate-500 mt-1 mb-4">
+              Create a custom reusable template or start directly with a blank canvas document.
+            </p>
+            <div className="flex items-center justify-center gap-2">
+              <button
+                type="button"
+                onClick={() => navigate('/saved-templates')}
+                className="btn btn-sm btn-outline-secondary text-xs"
+              >
+                Create Custom Template
+              </button>
+              <button
+                type="button"
+                onClick={() => navigate('/create')}
+                className="btn btn-sm text-white text-xs"
+                style={{ backgroundColor: '#5B3B8C', borderColor: '#5B3B8C' }}
+              >
+                Blank Canvas Document
+              </button>
+            </div>
+          </div>
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             {templates.slice(0, 4).map((tpl) => {

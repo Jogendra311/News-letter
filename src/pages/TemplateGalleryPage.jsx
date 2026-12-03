@@ -96,8 +96,30 @@ export default function TemplateGalleryPage() {
           ))}
         </div>
       ) : items.length === 0 ? (
-        <div className="portal-card p-10 text-center text-slate-500 text-sm">
-          No templates matched your search criteria.
+        <div className="portal-card p-10 text-center space-y-3">
+          <div className="text-sm font-medium text-slate-800">
+            {search || category ? 'No templates matched your search criteria.' : 'No templates available yet.'}
+          </div>
+          <p className="text-xs text-slate-500 m-0">
+            Create a reusable custom template or start designing a document on a blank canvas.
+          </p>
+          <div className="flex items-center justify-center gap-2 pt-1">
+            <button
+              type="button"
+              onClick={() => navigate('/saved-templates')}
+              className="btn btn-sm btn-outline-secondary text-xs"
+            >
+              Create Custom Template
+            </button>
+            <button
+              type="button"
+              onClick={() => navigate('/create')}
+              className="btn btn-sm text-white text-xs"
+              style={{ backgroundColor: '#5B3B8C', borderColor: '#5B3B8C' }}
+            >
+              Create Blank Document
+            </button>
+          </div>
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">

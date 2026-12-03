@@ -75,32 +75,38 @@ export default function SwitchTemplateModal({
         <div className="flex-1 overflow-hidden grid grid-cols-1 lg:grid-cols-12">
           {/* Left: Template Selector List */}
           <div className="lg:col-span-4 border-r border-slate-200 overflow-y-auto p-3 space-y-2">
-            {templates.map((tpl) => {
-              const active = targetTemplate?.id === tpl.id;
-              return (
-                <button
-                  key={tpl.id}
-                  type="button"
-                  onClick={() => {
-                    setSelectedId(tpl.id);
-                    setConfirmReplaceChecked(false);
-                  }}
-                  className={`w-full text-left p-3 rounded-lg border transition-colors ${
-                    active
-                      ? 'border-[#5B3B8C] bg-[#F3EFFA]'
-                      : 'border-slate-200 bg-white hover:bg-slate-50'
-                  }`}
-                >
-                  <div className="text-sm font-semibold text-slate-900">
-                    {tpl.templateName}
-                  </div>
-                  <div className="text-xs text-slate-500 mt-0.5">
-                    {tpl.categoryName} · {tpl.supportedLanguages.join(' / ')}
-                    {tpl.id === currentTemplateId ? ' · Current' : ''}
-                  </div>
-                </button>
-              );
-            })}
+            {templates.length === 0 ? (
+              <div className="p-4 text-xs text-slate-500 text-center">
+                No templates available. Save a document as a template or create one in Saved Templates first.
+              </div>
+            ) : (
+              templates.map((tpl) => {
+                const active = targetTemplate?.id === tpl.id;
+                return (
+                  <button
+                    key={tpl.id}
+                    type="button"
+                    onClick={() => {
+                      setSelectedId(tpl.id);
+                      setConfirmReplaceChecked(false);
+                    }}
+                    className={`w-full text-left p-3 rounded-lg border transition-colors ${
+                      active
+                        ? 'border-[#5B3B8C] bg-[#F3EFFA]'
+                        : 'border-slate-200 bg-white hover:bg-slate-50'
+                    }`}
+                  >
+                    <div className="text-sm font-semibold text-slate-900">
+                      {tpl.templateName}
+                    </div>
+                    <div className="text-xs text-slate-500 mt-0.5">
+                      {tpl.categoryName} · {tpl.supportedLanguages.join(' / ')}
+                      {tpl.id === currentTemplateId ? ' · Current' : ''}
+                    </div>
+                  </button>
+                );
+              })
+            )}
           </div>
 
           {/* Center: Live Preview */}
@@ -113,7 +119,9 @@ export default function SwitchTemplateModal({
                   scale={0.44}
                 />
               </div>
-            ) : null}
+            ) : (
+              <div className="text-xs text-slate-500">No template preview available.</div>
+            )}
           </div>
 
           {/* Right: Options */}
@@ -198,7 +206,7 @@ export default function SwitchTemplateModal({
             <div className="pt-4 mt-4 border-t border-slate-200 flex flex-col gap-2">
               <button
                 type="button"
-                disabled={submitting || (saveMode === 'replace_current' && !confirmReplaceChecked)}
+                disabled={!targetTemplate || submitting || (saveMode === 'replace_current' && !confirmReplaceChecked)}
                 onClick={handleApply}
                 className="btn btn-sm text-white w-100 d-flex align-items-center justify-content-center gap-1.5"
                 style={{ backgroundColor: '#5B3B8C', borderColor: '#5B3B8C' }}

@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Move } from 'lucide-react';
+import { Lock, Move, RotateCw } from 'lucide-react';
 import { StaticElementVisual, sanitizeRichHtml } from '../renderer/DocumentPageRenderer';
 
 export default function EditableCanvasElement({
@@ -7,14 +7,22 @@ export default function EditableCanvasElement({
   isSelected,
   zoom,
   gridSnap = 4,
+  snapEnabled = true,
+  allElements = [],
+  pageDims = { w: 794, h: 1123 },
+  disabledInteraction = false,
   onSelect,
   onUpdate,
+  onSnapGuidesChange,
 }) {
   const [isEditingText, setIsEditingText] = useState(false);
+  const [rotatingAngle, setRotatingAngle] = useState(null);
   const textRef = useRef(null);
+  const elRef = useRef(null);
   const interactionRef = useRef(null);
 
   const isTextLike = element.type === 'text' || element.type === 'header' || element.type === 'footer';
+  const isLine = element.type === 'divider' || element.shapeKind === 'line';
 
   useEffect(() => {
     if (!isSelected) {
@@ -28,12 +36,74 @@ export default function EditableCanvasElement({
     }
   }, [isEditingText]);
 
-  const snap = (val) => Math.round(val / gridSnap) * gridSnap;
+  const snap = (val) => (snapEnabled ? Math.round(val / gridSnap) * gridSnap : Math.round(val));
+
+  const computeSmartSnap = (rawX, rawY, w, h) => {
+    if (!snapEnabled) return { x: Math.round(rawX), y: Math.round(rawY), guides: [] };
+
+    const threshold = 5;
+    let bestX = snap(rawX);
+    let bestY = snap(rawY);
+    const guides = [];
+
+    const xTargets = [
+      { pos: 0, type: 'page-edge' },
+      { pos: pageDims.w / 2, type: 'page-center' },
+      { pos: pageDims.w, type: 'page-edge' },
+    ];
+    const yTargets = [
+      { pos: 0, type: 'page-edge' },
+      { pos: pageDims.h / 2, type: 'page-center' },
+      { pos: pageDims.h, type: 'page-edge' },
+    ];
+
+    for (const other of allElements) {
+      if (other.id === element.id) continue;
+      xTargets.push({ pos: other.x }, { pos: other.x + other.w / 2 }, { pos: other.x + other.w });
+      yTargets.push({ pos: other.y }, { pos: other.y + other.h / 2 }, { pos: other.y + other.h });
+    }
+
+    const myXAnchors = [
+      { offset: 0, val: rawX },
+      { offset: w / 2, val: rawX + w / 2 },
+      { offset: w, val: rawX + w },
+    ];
+    for (const anchor of myXAnchors) {
+      for (const target of xTargets) {
+        if (Math.abs(anchor.val - target.pos) <= threshold) {
+          bestX = Math.round(target.pos - anchor.offset);
+          guides.push({ axis: 'x', pos: target.pos });
+          break;
+        }
+      }
+      if (guides.some((g) => g.axis === 'x')) break;
+    }
+
+    const myYAnchors = [
+      { offset: 0, val: rawY },
+      { offset: h / 2, val: rawY + h / 2 },
+      { offset: h, val: rawY + h },
+    ];
+    for (const anchor of myYAnchors) {
+      for (const target of yTargets) {
+        if (Math.abs(anchor.val - target.pos) <= threshold) {
+          bestY = Math.round(target.pos - anchor.offset);
+          guides.push({ axis: 'y', pos: target.pos });
+          break;
+        }
+      }
+      if (guides.some((g) => g.axis === 'y')) break;
+    }
+
+    return { x: bestX, y: bestY, guides };
+  };
 
   const startDrag = (e) => {
-    if (isEditingText || element.locked) return;
+    if (disabledInteraction) return;
+    if (isEditingText) return;
     e.stopPropagation();
     onSelect(element.id);
+    if (element.locked) return;
 
     const startX = e.clientX;
     const startY = e.clientY;
@@ -48,19 +118,20 @@ export default function EditableCanvasElement({
       if (Math.abs(dx) > 2 || Math.abs(dy) > 2) {
         interactionRef.current.moved = true;
       }
-      onUpdate(
-        element.id,
-        {
-          x: snap(origX + dx),
-          y: snap(origY + dy),
-        },
-        false
-      );
+      if (mv.altKey) {
+        onSnapGuidesChange?.([]);
+        onUpdate(element.id, { x: Math.round(origX + dx), y: Math.round(origY + dy) }, false);
+        return;
+      }
+      const snapped = computeSmartSnap(origX + dx, origY + dy, element.w, element.h);
+      onSnapGuidesChange?.(snapped.guides);
+      onUpdate(element.id, { x: snapped.x, y: snapped.y }, false);
     };
 
     const handleUp = () => {
       window.removeEventListener('pointermove', handleMove);
       window.removeEventListener('pointerup', handleUp);
+      onSnapGuidesChange?.([]);
       if (interactionRef.current?.moved) {
         onUpdate(element.id, {}, true);
       }
@@ -70,12 +141,15 @@ export default function EditableCanvasElement({
     window.addEventListener('pointerup', handleUp);
   };
 
-  const startResize = (e, corner) => {
+  const startResize = (e, dir) => {
     e.stopPropagation();
     e.preventDefault();
     const startX = e.clientX;
     const startY = e.clientY;
     const orig = { x: element.x, y: element.y, w: element.w, h: element.h };
+    const aspect = orig.h > 0 ? orig.w / orig.h : 1;
+    const minW = 12;
+    const minH = isLine ? 2 : 12;
 
     const handleMove = (mv) => {
       const dx = (mv.clientX - startX) / zoom;
@@ -85,17 +159,22 @@ export default function EditableCanvasElement({
       let nextW = orig.w;
       let nextH = orig.h;
 
-      if (corner.includes('e')) nextW = Math.max(24, snap(orig.w + dx));
-      if (corner.includes('s')) nextH = Math.max(16, snap(orig.h + dy));
-      if (corner.includes('w')) {
-        const w = Math.max(24, snap(orig.w - dx));
+      if (dir.includes('e')) nextW = Math.max(minW, snap(orig.w + dx));
+      if (dir.includes('s')) nextH = Math.max(minH, snap(orig.h + dy));
+      if (dir.includes('w')) {
+        const w = Math.max(minW, snap(orig.w - dx));
         nextX = orig.x + (orig.w - w);
         nextW = w;
       }
-      if (corner.includes('n')) {
-        const h = Math.max(16, snap(orig.h - dy));
+      if (dir.includes('n')) {
+        const h = Math.max(minH, snap(orig.h - dy));
         nextY = orig.y + (orig.h - h);
         nextH = h;
+      }
+
+      if (mv.shiftKey && dir.length === 2) {
+        nextH = Math.max(minH, Math.round(nextW / aspect));
+        if (dir.includes('n')) nextY = orig.y + (orig.h - nextH);
       }
 
       onUpdate(element.id, { x: nextX, y: nextY, w: nextW, h: nextH }, false);
@@ -104,6 +183,37 @@ export default function EditableCanvasElement({
     const handleUp = () => {
       window.removeEventListener('pointermove', handleMove);
       window.removeEventListener('pointerup', handleUp);
+      onUpdate(element.id, {}, true);
+    };
+
+    window.addEventListener('pointermove', handleMove);
+    window.addEventListener('pointerup', handleUp);
+  };
+
+  const startRotate = (e) => {
+    e.stopPropagation();
+    e.preventDefault();
+    if (!elRef.current || element.locked) return;
+    const rect = elRef.current.getBoundingClientRect();
+    const cx = rect.left + rect.width / 2;
+    const cy = rect.top + rect.height / 2;
+
+    const handleMove = (mv) => {
+      const rad = Math.atan2(mv.clientY - cy, mv.clientX - cx);
+      let deg = Math.round((rad * 180) / Math.PI + 90);
+      if (deg > 180) deg -= 360;
+      if (deg <= -180) deg += 360;
+      if (mv.shiftKey) {
+        deg = Math.round(deg / 15) * 15;
+      }
+      setRotatingAngle(deg);
+      onUpdate(element.id, { style: { rotation: deg } }, false);
+    };
+
+    const handleUp = () => {
+      window.removeEventListener('pointermove', handleMove);
+      window.removeEventListener('pointerup', handleUp);
+      setRotatingAngle(null);
       onUpdate(element.id, {}, true);
     };
 
@@ -122,10 +232,23 @@ export default function EditableCanvasElement({
   const s = element.style || {};
   const rot = s.rotation ? `rotate(${s.rotation}deg)` : undefined;
 
+  const resizeHandles = [
+    { dir: 'nw', style: { top: -5, left: -5, width: 9, height: 9, cursor: 'nwse-resize' } },
+    { dir: 'ne', style: { top: -5, right: -5, width: 9, height: 9, cursor: 'nesw-resize' } },
+    { dir: 'sw', style: { bottom: -5, left: -5, width: 9, height: 9, cursor: 'nesw-resize' } },
+    { dir: 'se', style: { bottom: -5, right: -5, width: 9, height: 9, cursor: 'nwse-resize' } },
+    { dir: 'n', style: { top: -4, left: '50%', transform: 'translateX(-50%)', width: 12, height: 6, cursor: 'ns-resize' } },
+    { dir: 's', style: { bottom: -4, left: '50%', transform: 'translateX(-50%)', width: 12, height: 6, cursor: 'ns-resize' } },
+    { dir: 'w', style: { top: '50%', left: -4, transform: 'translateY(-50%)', width: 6, height: 12, cursor: 'ew-resize' } },
+    { dir: 'e', style: { top: '50%', right: -4, transform: 'translateY(-50%)', width: 6, height: 12, cursor: 'ew-resize' } },
+  ];
+
   return (
     <div
+      ref={elRef}
       onPointerDown={startDrag}
       onDoubleClick={(e) => {
+        if (disabledInteraction) return;
         if (isTextLike && !element.locked) {
           e.stopPropagation();
           onSelect(element.id);
@@ -140,10 +263,21 @@ export default function EditableCanvasElement({
         height: `${element.h}px`,
         zIndex: element.zIndex || 1,
         transform: rot,
-        cursor: isEditingText ? 'text' : element.locked ? 'default' : 'move',
-        outline: isSelected ? '2px solid #5B3B8C' : '1px dashed transparent',
+        cursor: disabledInteraction
+          ? 'crosshair'
+          : isEditingText
+          ? 'text'
+          : element.locked
+          ? 'not-allowed'
+          : 'move',
+        outline: isSelected
+          ? element.locked
+            ? '1.5px dashed #DC2626'
+            : '1.5px solid #5B3B8C'
+          : '1px dashed transparent',
         outlineOffset: '1px',
         boxSizing: 'border-box',
+        pointerEvents: disabledInteraction ? 'none' : 'auto',
       }}
       className="group hover:outline-purple-300"
     >
@@ -178,50 +312,85 @@ export default function EditableCanvasElement({
         <StaticElementVisual element={element} />
       )}
 
-      {/* Selection Handles & Drag Badge */}
+      {/* Selection Handles, Rotation Handle & Dimensions Tag */}
       {isSelected && !isEditingText && (
         <>
           <div
             className="position-absolute d-flex align-items-center gap-1 px-1.5 py-0.5 text-white rounded shadow-sm"
             style={{
-              top: '-22px',
-              left: '0px',
+              bottom: '-22px',
+              left: '50%',
+              transform: 'translateX(-50%)',
               fontSize: '10px',
-              backgroundColor: '#5B3B8C',
+              backgroundColor: element.locked ? '#DC2626' : '#5B3B8C',
               zIndex: 99,
               whiteSpace: 'nowrap',
             }}
           >
-            <Move size={10} />
-            <span>{element.type}</span>
-            {isTextLike && <span className="opacity-75">· Double-click to edit</span>}
+            {element.locked ? <Lock size={9} /> : <Move size={9} />}
+            <span className="font-mono-tabular">
+              {Math.round(element.w)} × {Math.round(element.h)}
+            </span>
+            {rotatingAngle !== null && (
+              <span className="font-mono-tabular">· {rotatingAngle}°</span>
+            )}
           </div>
 
-          {!element.locked &&
-            ['nw', 'ne', 'sw', 'se'].map((corner) => {
-              const posStyle = {
-                nw: { top: -5, left: -5, cursor: 'nwse-resize' },
-                ne: { top: -5, right: -5, cursor: 'nesw-resize' },
-                sw: { bottom: -5, left: -5, cursor: 'nesw-resize' },
-                se: { bottom: -5, right: -5, cursor: 'nwse-resize' },
-              }[corner];
-              return (
+          {!element.locked && (
+            <>
+              {/* Rotation Stem & Knob */}
+              <div
+                style={{
+                  position: 'absolute',
+                  top: '-22px',
+                  left: '50%',
+                  width: '1px',
+                  height: '18px',
+                  backgroundColor: '#5B3B8C',
+                  transform: 'translateX(-50%)',
+                  pointerEvents: 'none',
+                  zIndex: 98,
+                }}
+              />
+              <button
+                type="button"
+                title="Rotate (hold Shift for 15° steps)"
+                onPointerDown={startRotate}
+                className="d-flex align-items-center justify-content-center p-0"
+                style={{
+                  position: 'absolute',
+                  top: '-34px',
+                  left: '50%',
+                  transform: 'translateX(-50%)',
+                  width: '18px',
+                  height: '18px',
+                  borderRadius: '9999px',
+                  backgroundColor: '#FFFFFF',
+                  border: '1.5px solid #5B3B8C',
+                  color: '#5B3B8C',
+                  cursor: 'grab',
+                  zIndex: 100,
+                }}
+              >
+                <RotateCw size={10} />
+              </button>
+
+              {resizeHandles.map((h) => (
                 <div
-                  key={corner}
-                  onPointerDown={(e) => startResize(e, corner)}
+                  key={h.dir}
+                  onPointerDown={(e) => startResize(e, h.dir)}
                   style={{
                     position: 'absolute',
-                    width: '10px',
-                    height: '10px',
                     backgroundColor: '#FFFFFF',
-                    border: '2px solid #5B3B8C',
+                    border: '1.5px solid #5B3B8C',
                     borderRadius: '2px',
                     zIndex: 100,
-                    ...posStyle,
+                    ...h.style,
                   }}
                 />
-              );
-            })}
+              ))}
+            </>
+          )}
         </>
       )}
     </div>

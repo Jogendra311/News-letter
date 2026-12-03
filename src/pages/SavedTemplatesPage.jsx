@@ -219,67 +219,69 @@ export default function SavedTemplatesPage() {
         )}
       </section>
 
-      {/* Protected Built-in Templates */}
-      <section className="portal-card overflow-hidden">
-        <div className="px-4 py-3 border-b border-slate-200">
-          <h2 className="text-base font-semibold text-slate-900 m-0">
-            Protected Built-In Templates ({builtInTemplates.length})
-          </h2>
-        </div>
-        <div className="table-responsive">
-          <table className="table table-hover align-middle mb-0 text-sm">
-            <thead className="bg-slate-50 text-xs text-slate-600">
-              <tr>
-                <th className="py-2.5 px-4 fw-semibold">Template Name</th>
-                <th className="py-2.5 px-3 fw-semibold">Category</th>
-                <th className="py-2.5 px-3 fw-semibold">Languages</th>
-                <th className="py-2.5 px-3 fw-semibold">Default</th>
-                <th className="py-2.5 px-4 text-end fw-semibold">Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {builtInTemplates.map((tpl) => (
-                <tr key={tpl.id}>
-                  <td className="py-2.5 px-4 font-medium text-slate-900">{tpl.templateName}</td>
-                  <td className="py-2.5 px-3 text-slate-600">{tpl.categoryName}</td>
-                  <td className="py-2.5 px-3 text-slate-600">{tpl.supportedLanguages.join(' / ')}</td>
-                  <td className="py-2.5 px-3">
-                    <button
-                      type="button"
-                      onClick={() => dispatch(updateTemplate({ id: tpl.id, payload: { isDefault: true } }))}
-                      className="bg-transparent border-0 p-1 text-slate-400 hover:text-amber-500"
-                    >
-                      <Star size={15} fill={tpl.isDefault ? '#D97706' : 'none'} className={tpl.isDefault ? 'text-amber-600' : ''} />
-                    </button>
-                  </td>
-                  <td className="py-2.5 px-4 text-end">
-                    <div className="d-inline-flex gap-1">
-                      <button
-                        type="button"
-                        onClick={() => handleUseTemplate(tpl)}
-                        className="btn btn-sm btn-outline-primary text-xs"
-                      >
-                        Use
-                      </button>
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          await dispatch(duplicateTemplate(tpl.id));
-                          setNotice(`Duplicated "${tpl.templateName}" into Custom Templates.`);
-                        }}
-                        className="btn btn-sm btn-outline-secondary text-xs d-inline-flex align-items-center gap-1"
-                      >
-                        <Copy size={12} />
-                        <span>Customize Copy</span>
-                      </button>
-                    </div>
-                  </td>
+      {/* Protected Built-in Templates (only shown when built-in templates exist) */}
+      {builtInTemplates.length > 0 && (
+        <section className="portal-card overflow-hidden">
+          <div className="px-4 py-3 border-b border-slate-200">
+            <h2 className="text-base font-semibold text-slate-900 m-0">
+              Protected Built-In Templates ({builtInTemplates.length})
+            </h2>
+          </div>
+          <div className="table-responsive">
+            <table className="table table-hover align-middle mb-0 text-sm">
+              <thead className="bg-slate-50 text-xs text-slate-600">
+                <tr>
+                  <th className="py-2.5 px-4 fw-semibold">Template Name</th>
+                  <th className="py-2.5 px-3 fw-semibold">Category</th>
+                  <th className="py-2.5 px-3 fw-semibold">Languages</th>
+                  <th className="py-2.5 px-3 fw-semibold">Default</th>
+                  <th className="py-2.5 px-4 text-end fw-semibold">Actions</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </section>
+              </thead>
+              <tbody>
+                {builtInTemplates.map((tpl) => (
+                  <tr key={tpl.id}>
+                    <td className="py-2.5 px-4 font-medium text-slate-900">{tpl.templateName}</td>
+                    <td className="py-2.5 px-3 text-slate-600">{tpl.categoryName}</td>
+                    <td className="py-2.5 px-3 text-slate-600">{tpl.supportedLanguages.join(' / ')}</td>
+                    <td className="py-2.5 px-3">
+                      <button
+                        type="button"
+                        onClick={() => dispatch(updateTemplate({ id: tpl.id, payload: { isDefault: true } }))}
+                        className="bg-transparent border-0 p-1 text-slate-400 hover:text-amber-500"
+                      >
+                        <Star size={15} fill={tpl.isDefault ? '#D97706' : 'none'} className={tpl.isDefault ? 'text-amber-600' : ''} />
+                      </button>
+                    </td>
+                    <td className="py-2.5 px-4 text-end">
+                      <div className="d-inline-flex gap-1">
+                        <button
+                          type="button"
+                          onClick={() => handleUseTemplate(tpl)}
+                          className="btn btn-sm btn-outline-primary text-xs"
+                        >
+                          Use
+                        </button>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            await dispatch(duplicateTemplate(tpl.id));
+                            setNotice(`Duplicated "${tpl.templateName}" into Custom Templates.`);
+                          }}
+                          className="btn btn-sm btn-outline-secondary text-xs d-inline-flex align-items-center gap-1"
+                        >
+                          <Copy size={12} />
+                          <span>Customize Copy</span>
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
 
       {showCreateModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50">

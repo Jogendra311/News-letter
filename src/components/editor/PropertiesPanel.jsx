@@ -7,16 +7,29 @@ import {
   AlignCenter,
   AlignRight,
   AlignJustify,
+  AlignStartVertical,
+  AlignCenterVertical,
+  AlignEndVertical,
+  AlignStartHorizontal,
+  AlignCenterHorizontal,
+  AlignEndHorizontal,
+  FlipHorizontal2,
+  FlipVertical2,
+  Lock,
+  Unlock,
   List,
   ListOrdered,
   Copy,
   Trash2,
   ArrowUp,
   ArrowDown,
+  ArrowUpToLine,
+  ArrowDownToLine,
   Link as LinkIcon,
   RefreshCw,
 } from 'lucide-react';
 import { resolveAssetUrl } from '../../api/client';
+import { COLOR_PRESETS, SHAPE_CATEGORIES } from '../../shared/shapeCatalog';
 
 const FONT_OPTIONS = [
   { label: 'Noto Sans Devanagari (Hindi)', value: "'Noto Sans Devanagari', sans-serif" },
@@ -36,6 +49,8 @@ export default function PropertiesPanel({
   onUpdateElement,
   onDeleteElement,
   onDuplicateElement,
+  onAlignElement,
+  onReorderElement,
   onApplySharedToAllPages,
   onUpdatePageConfig,
   onUpdatePageProps,
@@ -165,7 +180,9 @@ export default function PropertiesPanel({
   const el = selectedElement;
   const s = el.style || {};
   const isTextLike = el.type === 'text' || el.type === 'header' || el.type === 'footer';
+  const isShapeLike = el.type === 'shape' || el.type === 'divider';
   const isBilingualMultiPage = (doc.editableContent?.pages?.length || 0) > 1;
+  const fillMode = s.fillType || (s.backgroundGradient ? 'gradient' : s.backgroundColor === 'transparent' ? 'none' : 'solid');
 
   const updateStyle = (patch) => onUpdateElement(el.id, { style: patch }, true);
 
@@ -173,32 +190,26 @@ export default function PropertiesPanel({
     <div className="p-4 space-y-4 text-sm overflow-y-auto h-full">
       {/* Header & Quick Actions */}
       <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-200">
-        <div>
-          <div className="text-xs font-bold text-slate-900 capitalize">{el.type} Properties</div>
+        <div className="min-w-0">
+          <div className="text-xs font-bold text-slate-900 capitalize truncate">
+            {isShapeLike ? `Shape · ${el.shapeKind || 'rect'}` : `${el.type} Properties`}
+          </div>
           <div className="text-[11px] text-slate-500 font-mono-tabular">
             {el.semanticRole || 'element'} · z:{el.zIndex || 1}
           </div>
         </div>
-        <div className="flex items-center gap-1">
+        <div className="flex items-center gap-1 shrink-0">
           <button
             type="button"
-            title="Bring Forward"
-            onClick={() => onUpdateElement(el.id, { zIndex: (el.zIndex || 1) + 1 }, true)}
-            className="btn btn-sm btn-outline-secondary p-1"
+            title={el.locked ? 'Unlock Layer' : 'Lock Layer'}
+            onClick={() => onUpdateElement(el.id, { locked: !el.locked }, true)}
+            className={`btn btn-sm p-1 ${el.locked ? 'btn-danger' : 'btn-outline-secondary'}`}
           >
-            <ArrowUp size={13} />
+            {el.locked ? <Lock size={13} /> : <Unlock size={13} />}
           </button>
           <button
             type="button"
-            title="Send Backward"
-            onClick={() => onUpdateElement(el.id, { zIndex: Math.max(1, (el.zIndex || 1) - 1) }, true)}
-            className="btn btn-sm btn-outline-secondary p-1"
-          >
-            <ArrowDown size={13} />
-          </button>
-          <button
-            type="button"
-            title="Duplicate"
+            title="Duplicate (Ctrl+D)"
             onClick={() => onDuplicateElement(el.id)}
             className="btn btn-sm btn-outline-secondary p-1"
           >
@@ -206,11 +217,73 @@ export default function PropertiesPanel({
           </button>
           <button
             type="button"
-            title="Delete"
+            title="Delete (Del)"
             onClick={() => onDeleteElement(el.id)}
             className="btn btn-sm btn-outline-danger p-1"
           >
             <Trash2 size={13} />
+          </button>
+        </div>
+      </div>
+
+      {/* Figma-Style Alignment & Layer Order */}
+      <div className="space-y-2">
+        <div className="flex items-center justify-between gap-1">
+          {[
+            { id: 'left', title: 'Align Left', Icon: AlignStartVertical },
+            { id: 'center-h', title: 'Align Horizontal Center', Icon: AlignCenterVertical },
+            { id: 'right', title: 'Align Right', Icon: AlignEndVertical },
+            { id: 'top', title: 'Align Top', Icon: AlignStartHorizontal },
+            { id: 'center-v', title: 'Align Vertical Middle', Icon: AlignCenterHorizontal },
+            { id: 'bottom', title: 'Align Bottom', Icon: AlignEndHorizontal },
+          ].map(({ id, title, Icon }) => (
+            <button
+              key={id}
+              type="button"
+              title={title}
+              disabled={Boolean(el.locked)}
+              onClick={() => onAlignElement(el.id, id)}
+              className="btn btn-sm btn-outline-secondary p-1.5 flex-1 d-flex justify-content-center"
+            >
+              <Icon size={13} />
+            </button>
+          ))}
+        </div>
+
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            title="Send to Back"
+            onClick={() => onReorderElement(el.id, 'back')}
+            className="btn btn-sm btn-outline-secondary py-1 px-1.5 flex-1 d-flex align-items-center justify-content-center gap-1 text-[11px]"
+          >
+            <ArrowDownToLine size={12} />
+            <span>Back</span>
+          </button>
+          <button
+            type="button"
+            title="Send Backward (Ctrl+[)"
+            onClick={() => onReorderElement(el.id, 'backward')}
+            className="btn btn-sm btn-outline-secondary p-1.5"
+          >
+            <ArrowDown size={12} />
+          </button>
+          <button
+            type="button"
+            title="Bring Forward (Ctrl+])"
+            onClick={() => onReorderElement(el.id, 'forward')}
+            className="btn btn-sm btn-outline-secondary p-1.5"
+          >
+            <ArrowUp size={12} />
+          </button>
+          <button
+            type="button"
+            title="Bring to Front"
+            onClick={() => onReorderElement(el.id, 'front')}
+            className="btn btn-sm btn-outline-secondary py-1 px-1.5 flex-1 d-flex align-items-center justify-content-center gap-1 text-[11px]"
+          >
+            <ArrowUpToLine size={12} />
+            <span>Front</span>
           </button>
         </div>
       </div>
@@ -234,24 +307,60 @@ export default function PropertiesPanel({
         </div>
       )}
 
-      {/* Position & Dimensions */}
-      <div className="grid grid-cols-4 gap-1.5">
-        {[
-          { key: 'x', label: 'X' },
-          { key: 'y', label: 'Y' },
-          { key: 'w', label: 'W' },
-          { key: 'h', label: 'H' },
-        ].map((coord) => (
-          <div key={coord.key}>
-            <label className="text-[11px] text-slate-500 block">{coord.label}</label>
+      {/* Transform: Position, Size, Rotation, Flip */}
+      <div className="space-y-2 pt-2 border-t border-slate-200">
+        <div className="grid grid-cols-4 gap-1.5">
+          {[
+            { key: 'x', label: 'X' },
+            { key: 'y', label: 'Y' },
+            { key: 'w', label: 'W' },
+            { key: 'h', label: 'H' },
+          ].map((coord) => (
+            <div key={coord.key}>
+              <label className="text-[11px] text-slate-500 block">{coord.label}</label>
+              <input
+                type="number"
+                className="form-control form-control-sm px-1.5 font-mono-tabular text-xs"
+                value={Math.round(el[coord.key] || 0)}
+                onChange={(e) => onUpdateElement(el.id, { [coord.key]: Number(e.target.value) }, true)}
+              />
+            </div>
+          ))}
+        </div>
+
+        <div className="grid grid-cols-3 gap-1.5 items-end">
+          <div>
+            <label className="text-[11px] text-slate-500 block">Angle (°)</label>
             <input
               type="number"
               className="form-control form-control-sm px-1.5 font-mono-tabular text-xs"
-              value={Math.round(el[coord.key] || 0)}
-              onChange={(e) => onUpdateElement(el.id, { [coord.key]: Number(e.target.value) }, true)}
+              value={Math.round(s.rotation || 0)}
+              onChange={(e) => updateStyle({ rotation: Number(e.target.value) })}
             />
           </div>
-        ))}
+          <button
+            type="button"
+            onClick={() => updateStyle({ flipX: !s.flipX })}
+            className={`btn btn-sm py-1 text-xs d-flex align-items-center justify-content-center gap-1 ${
+              s.flipX ? 'btn-dark' : 'btn-outline-secondary'
+            }`}
+            title="Flip Horizontal"
+          >
+            <FlipHorizontal2 size={13} />
+            <span>Flip H</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => updateStyle({ flipY: !s.flipY })}
+            className={`btn btn-sm py-1 text-xs d-flex align-items-center justify-content-center gap-1 ${
+              s.flipY ? 'btn-dark' : 'btn-outline-secondary'
+            }`}
+            title="Flip Vertical"
+          >
+            <FlipVertical2 size={13} />
+            <span>Flip V</span>
+          </button>
+        </div>
       </div>
 
       {/* Text / Header / Footer Controls */}
@@ -397,7 +506,7 @@ export default function PropertiesPanel({
               <input
                 type="number"
                 min={8}
-                max={72}
+                max={96}
                 className="form-control form-control-sm tabular-nums"
                 value={s.fontSize || 13}
                 onChange={(e) => updateStyle({ fontSize: Number(e.target.value) })}
@@ -451,13 +560,23 @@ export default function PropertiesPanel({
               />
             </div>
             <div>
-              <label className="form-label text-xs text-slate-600 mb-1">Fill Color</label>
-              <input
-                type="color"
-                className="form-control form-control-color w-100"
-                value={s.backgroundColor && s.backgroundColor !== 'transparent' ? s.backgroundColor : '#FFFFFF'}
-                onChange={(e) => updateStyle({ backgroundColor: e.target.value })}
-              />
+              <label className="form-label text-xs text-slate-600 mb-1">Box Fill</label>
+              <div className="flex gap-1">
+                <input
+                  type="color"
+                  className="form-control form-control-color w-100"
+                  value={s.backgroundColor && s.backgroundColor !== 'transparent' ? s.backgroundColor : '#FFFFFF'}
+                  onChange={(e) => updateStyle({ backgroundColor: e.target.value })}
+                />
+                <button
+                  type="button"
+                  onClick={() => updateStyle({ backgroundColor: 'transparent' })}
+                  className="btn btn-sm btn-outline-secondary text-[11px] px-1.5"
+                  title="Clear Box Fill"
+                >
+                  Clear
+                </button>
+              </div>
             </div>
           </div>
 
@@ -676,32 +795,194 @@ export default function PropertiesPanel({
         </div>
       )}
 
-      {/* Shape / Divider Controls */}
-      {(el.type === 'shape' || el.type === 'divider') && (
-        <div className="space-y-2.5 pt-2 border-t border-slate-200">
-          <div className="grid grid-cols-2 gap-2">
-            <div>
-              <label className="form-label text-xs text-slate-600 mb-1">Fill Color</label>
-              <input
-                type="color"
-                className="form-control form-control-color w-100"
-                value={s.backgroundColor || '#6E479E'}
-                onChange={(e) =>
-                  updateStyle({ backgroundColor: e.target.value, backgroundGradient: undefined })
-                }
-              />
+      {/* Full Figma-Style Shape, Fill, Gradient & Stroke Controls */}
+      {isShapeLike && (
+        <div className="space-y-3 pt-2 border-t border-slate-200">
+          <div>
+            <label className="form-label text-xs font-semibold text-slate-700 mb-1">Shape Geometry</label>
+            <select
+              className="form-select form-select-sm text-xs"
+              value={el.shapeKind || (el.type === 'divider' ? 'line' : 'rect')}
+              onChange={(e) => {
+                const nextKind = e.target.value;
+                onUpdateElement(
+                  el.id,
+                  {
+                    type: nextKind === 'line' ? 'divider' : 'shape',
+                    shapeKind: nextKind,
+                  },
+                  true
+                );
+              }}
+            >
+              {SHAPE_CATEGORIES.map((cat) => (
+                <optgroup key={cat.id} label={cat.label}>
+                  {cat.items.map((item) => (
+                    <option key={item.kind} value={item.kind}>
+                      {item.label}
+                    </option>
+                  ))}
+                </optgroup>
+              ))}
+            </select>
+          </div>
+
+          {/* Fill Mode */}
+          <div>
+            <label className="form-label text-xs font-semibold text-slate-700 mb-1">Fill</label>
+            <div className="flex gap-1 p-1 bg-slate-100 rounded-md mb-2">
+              {[
+                { id: 'solid', label: 'Solid' },
+                { id: 'gradient', label: 'Gradient' },
+                { id: 'none', label: 'No Fill' },
+              ].map((m) => (
+                <button
+                  key={m.id}
+                  type="button"
+                  onClick={() =>
+                    updateStyle({
+                      fillType: m.id,
+                      backgroundColor: m.id === 'none' ? 'transparent' : s.backgroundColor === 'transparent' ? '#6E479E' : s.backgroundColor || '#6E479E',
+                      backgroundGradient: m.id === 'gradient' ? undefined : undefined,
+                    })
+                  }
+                  className={`flex-1 py-1 text-[11px] font-medium rounded border-0 ${
+                    fillMode === m.id ? 'bg-white text-slate-900 shadow-sm' : 'bg-transparent text-slate-600'
+                  }`}
+                >
+                  {m.label}
+                </button>
+              ))}
             </div>
-            <div>
-              <label className="form-label text-xs text-slate-600 mb-1">Rotation (deg)</label>
-              <input
-                type="number"
-                className="form-control form-control-sm tabular-nums"
-                value={s.rotation || 0}
-                onChange={(e) => updateStyle({ rotation: Number(e.target.value) })}
-              />
+
+            {fillMode === 'solid' && (
+              <div className="space-y-2">
+                <div className="flex items-center gap-2">
+                  <input
+                    type="color"
+                    className="form-control form-control-color"
+                    value={s.backgroundColor && s.backgroundColor !== 'transparent' ? s.backgroundColor : '#6E479E'}
+                    onChange={(e) =>
+                      updateStyle({ fillType: 'solid', backgroundColor: e.target.value, backgroundGradient: undefined })
+                    }
+                  />
+                  <input
+                    type="text"
+                    className="form-control form-control-sm font-mono-tabular text-xs"
+                    value={s.backgroundColor || '#6E479E'}
+                    onChange={(e) =>
+                      updateStyle({ fillType: 'solid', backgroundColor: e.target.value, backgroundGradient: undefined })
+                    }
+                  />
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {COLOR_PRESETS.map((hex) => (
+                    <button
+                      key={hex}
+                      type="button"
+                      title={hex}
+                      onClick={() =>
+                        updateStyle({ fillType: 'solid', backgroundColor: hex, backgroundGradient: undefined })
+                      }
+                      style={{
+                        width: 20,
+                        height: 20,
+                        borderRadius: 4,
+                        backgroundColor: hex,
+                        border: '1px solid #CBD5E1',
+                      }}
+                    />
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {fillMode === 'gradient' && (
+              <div className="space-y-2 p-2 rounded border border-slate-200 bg-slate-50">
+                <div className="grid grid-cols-3 gap-1.5">
+                  <div>
+                    <label className="text-[10px] text-slate-500 block">Start</label>
+                    <input
+                      type="color"
+                      className="form-control form-control-color w-100"
+                      value={s.gradientStart || '#6E479E'}
+                      onChange={(e) =>
+                        updateStyle({ fillType: 'gradient', gradientStart: e.target.value, backgroundGradient: undefined })
+                      }
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[10px] text-slate-500 block">End</label>
+                    <input
+                      type="color"
+                      className="form-control form-control-color w-100"
+                      value={s.gradientEnd || '#D96497'}
+                      onChange={(e) =>
+                        updateStyle({ fillType: 'gradient', gradientEnd: e.target.value, backgroundGradient: undefined })
+                      }
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[10px] text-slate-500 block">Angle°</label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={360}
+                      className="form-control form-control-sm font-mono-tabular text-xs"
+                      value={s.gradientAngle ?? 90}
+                      onChange={(e) =>
+                        updateStyle({ fillType: 'gradient', gradientAngle: Number(e.target.value), backgroundGradient: undefined })
+                      }
+                    />
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Stroke / Border */}
+          <div className="pt-2 border-t border-slate-100 space-y-2">
+            <label className="form-label text-xs font-semibold text-slate-700 mb-0">Stroke &amp; Border</label>
+            <div className="grid grid-cols-3 gap-1.5">
+              <div>
+                <label className="text-[10px] text-slate-500 block">Color</label>
+                <input
+                  type="color"
+                  className="form-control form-control-color w-100"
+                  value={s.borderColor || '#3B1E66'}
+                  onChange={(e) => updateStyle({ borderColor: e.target.value })}
+                />
+              </div>
+              <div>
+                <label className="text-[10px] text-slate-500 block">Width (px)</label>
+                <input
+                  type="number"
+                  min={0}
+                  max={24}
+                  className="form-control form-control-sm tabular-nums text-xs"
+                  value={s.borderWidth ?? 0}
+                  onChange={(e) => updateStyle({ borderWidth: Number(e.target.value) })}
+                />
+              </div>
+              <div>
+                <label className="text-[10px] text-slate-500 block">Style</label>
+                <select
+                  className="form-select form-select-sm text-xs"
+                  value={s.borderStyle || 'solid'}
+                  onChange={(e) => updateStyle({ borderStyle: e.target.value })}
+                >
+                  <option value="solid">Solid</option>
+                  <option value="dashed">Dashed</option>
+                  <option value="dotted">Dotted</option>
+                </select>
+              </div>
             </div>
+          </div>
+
+          {/* Corner Radius, Opacity & Shadow */}
+          <div className="grid grid-cols-2 gap-2 pt-2 border-t border-slate-100">
             <div>
-              <label className="form-label text-xs text-slate-600 mb-1">Border Radius</label>
+              <label className="form-label text-xs text-slate-600 mb-1">Corner Radius</label>
               <input
                 type="text"
                 className="form-control form-control-sm text-xs"
@@ -710,17 +991,32 @@ export default function PropertiesPanel({
               />
             </div>
             <div>
-              <label className="form-label text-xs text-slate-600 mb-1">Opacity</label>
+              <label className="form-label text-xs text-slate-600 mb-1">
+                Opacity ({Math.round((s.opacity ?? 1) * 100)}%)
+              </label>
               <input
-                type="number"
-                step={0.1}
+                type="range"
                 min={0.1}
                 max={1}
-                className="form-control form-control-sm tabular-nums"
+                step={0.05}
+                className="form-range mt-1"
                 value={s.opacity ?? 1}
                 onChange={(e) => updateStyle({ opacity: Number(e.target.value) })}
               />
             </div>
+          </div>
+
+          <div className="form-check">
+            <input
+              id="shapeShadowCheck"
+              type="checkbox"
+              className="form-check-input"
+              checked={Boolean(s.shadow)}
+              onChange={(e) => updateStyle({ shadow: e.target.checked })}
+            />
+            <label htmlFor="shapeShadowCheck" className="form-check-label text-xs text-slate-700">
+              Drop Shadow
+            </label>
           </div>
         </div>
       )}

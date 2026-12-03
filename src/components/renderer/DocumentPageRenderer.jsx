@@ -1,6 +1,7 @@
 import React from 'react';
 import { resolveAssetUrl } from '../../api/client';
 import { BrandVector, StatCardIcon } from './BrandVectors';
+import { ShapeVisual } from './ShapeVisual';
 
 export function getPageDimensions(pageConfiguration) {
   const size = pageConfiguration?.size || 'A4';
@@ -28,45 +29,7 @@ export function StaticElementVisual({ element }) {
   const s = element.style || {};
 
   if (element.type === 'shape' || element.type === 'divider') {
-    if (element.shapeKind === 'diagonal-stripes-teal') {
-      return (
-        <div
-          style={{
-            width: '100%',
-            height: '100%',
-            opacity: s.opacity ?? 0.75,
-            backgroundImage:
-              'repeating-linear-gradient(-38deg, #B9E5E3 0px, #B9E5E3 6px, transparent 6px, transparent 15px)',
-          }}
-        />
-      );
-    }
-    if (element.shapeKind === 'diagonal-stripes-gray') {
-      return (
-        <div
-          style={{
-            width: '100%',
-            height: '100%',
-            opacity: s.opacity ?? 0.45,
-            backgroundImage:
-              'repeating-linear-gradient(-38deg, #CBD5E1 0px, #CBD5E1 5px, transparent 5px, transparent 14px)',
-          }}
-        />
-      );
-    }
-
-    return (
-      <div
-        style={{
-          width: '100%',
-          height: '100%',
-          background: s.backgroundGradient || s.backgroundColor || '#6E479E',
-          borderRadius: s.borderRadius || '0px',
-          border: s.borderWidth ? `${s.borderWidth}px solid ${s.borderColor || '#FFFFFF'}` : undefined,
-          opacity: s.opacity ?? 1,
-        }}
-      />
-    );
+    return <ShapeVisual element={element} />;
   }
 
   if (element.type === 'image' || element.type === 'logo-card') {

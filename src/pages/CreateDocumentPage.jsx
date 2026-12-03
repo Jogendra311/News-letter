@@ -8,9 +8,9 @@ import { documentsApi, templatesApi } from '../api/client';
 export default function CreateDocumentPage() {
   const dispatch = useDispatch();
   const navigate = useNavigate();
-  const { items: templates } = useSelector((s) => s.templates);
+  const { items: templates, loading: templatesLoading } = useSelector((s) => s.templates);
 
-  const [mode, setMode] = useState('template'); // 'template' | 'blank'
+  const [mode, setMode] = useState('blank'); // 'template' | 'blank'
   const [selectedTemplateId, setSelectedTemplateId] = useState('');
   const [title, setTitle] = useState('');
   const [languageMode, setLanguageMode] = useState('bilingual');
@@ -23,11 +23,15 @@ export default function CreateDocumentPage() {
   }, [dispatch]);
 
   useEffect(() => {
-    if (!selectedTemplateId && templates.length > 0) {
+    if (templates.length > 0 && !selectedTemplateId) {
       const def = templates.find((t) => t.isDefault) || templates[0];
       setSelectedTemplateId(def.id);
+      setMode('template');
+    } else if (!templatesLoading && templates.length === 0) {
+      setSelectedTemplateId('');
+      setMode('blank');
     }
-  }, [templates, selectedTemplateId]);
+  }, [templates, templatesLoading, selectedTemplateId]);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -216,17 +220,31 @@ export default function CreateDocumentPage() {
         {mode === 'template' ? (
           <div>
             <label className="form-label text-xs font-semibold text-slate-700">Select Template</label>
-            <select
-              className="form-select"
-              value={selectedTemplateId}
-              onChange={(e) => setSelectedTemplateId(e.target.value)}
-            >
-              {templates.map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.templateName} ({t.categoryName}){t.isDefault ? ' — Default' : ''}
-                </option>
-              ))}
-            </select>
+            {templates.length === 0 ? (
+              <div className="p-3 rounded-lg border border-slate-200 bg-slate-50 text-xs text-slate-600">
+                No templates are currently saved. Create one in{' '}
+                <button
+                  type="button"
+                  onClick={() => navigate('/saved-templates')}
+                  className="text-[#5B3B8C] font-semibold underline bg-transparent border-0 p-0"
+                >
+                  Saved Templates
+                </button>{' '}
+                or switch to <strong>Blank Canvas</strong>.
+              </div>
+            ) : (
+              <select
+                className="form-select"
+                value={selectedTemplateId}
+                onChange={(e) => setSelectedTemplateId(e.target.value)}
+              >
+                {templates.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.templateName} ({t.categoryName}){t.isDefault ? ' — Default' : ''}
+                  </option>
+                ))}
+              </select>
+            )}
           </div>
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -279,7 +297,7 @@ export default function CreateDocumentPage() {
           </button>
           <button
             type="submit"
-            disabled={submitting}
+            disabled={submitting || (mode === 'template' && !selectedTemplateId)}
             className="btn text-white d-flex align-items-center gap-2 px-4"
             style={{ backgroundColor: '#5B3B8C', borderColor: '#5B3B8C' }}
           >
