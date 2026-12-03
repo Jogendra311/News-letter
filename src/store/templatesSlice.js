@@ -10,6 +10,10 @@ export const createTemplate = createAsyncThunk('templates/create', async (payloa
   return await templatesApi.create(payload);
 });
 
+export const importTemplates = createAsyncThunk('templates/import', async (payload) => {
+  return await templatesApi.import(payload);
+});
+
 export const updateTemplate = createAsyncThunk('templates/update', async ({ id, payload }) => {
   return await templatesApi.update(id, payload);
 });
@@ -47,6 +51,15 @@ const templatesSlice = createSlice({
       })
       .addCase(createTemplate.fulfilled, (state, action) => {
         state.items.push(action.payload);
+      })
+      .addCase(importTemplates.fulfilled, (state, action) => {
+        const imported = action.payload?.items || [];
+        if (imported.some((t) => t.isDefault)) {
+          state.items.forEach((t) => {
+            t.isDefault = false;
+          });
+        }
+        state.items.push(...imported);
       })
       .addCase(updateTemplate.fulfilled, (state, action) => {
         if (action.payload.isDefault) {

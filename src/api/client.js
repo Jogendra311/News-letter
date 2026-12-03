@@ -49,6 +49,7 @@ export const templatesApi = {
   list: (params) => apiClient.get('/api/templates', { params }).then((r) => r.data),
   get: (id) => apiClient.get(`/api/templates/${id}`).then((r) => r.data),
   create: (payload) => apiClient.post('/api/templates', payload).then((r) => r.data),
+  import: (payload) => apiClient.post('/api/templates/import', payload).then((r) => r.data),
   update: (id, payload) => apiClient.put(`/api/templates/${id}`, payload).then((r) => r.data),
   remove: (id) => apiClient.delete(`/api/templates/${id}`).then((r) => r.data),
   duplicate: (id) => apiClient.post(`/api/templates/${id}/duplicate`).then((r) => r.data),

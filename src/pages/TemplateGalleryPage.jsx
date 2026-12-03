@@ -1,11 +1,13 @@
 import React, { useEffect, useState } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 import { useNavigate } from 'react-router-dom';
-import { Eye, Copy, Search, Star } from 'lucide-react';
+import { Eye, Copy, Search, Star, Upload, Download } from 'lucide-react';
 import { fetchTemplates, duplicateTemplate, updateTemplate } from '../store/templatesSlice';
 import { templatesApi } from '../api/client';
 import { DocumentPageRenderer } from '../components/renderer/DocumentPageRenderer';
 import TemplatePreviewModal from '../components/templates/TemplatePreviewModal';
+import ImportTemplateModal from '../components/templates/ImportTemplateModal';
+import { exportTemplateAsJson } from '../shared/templateImportHelpers';
 
 const CATEGORIES = [
   { slug: '', label: 'All Categories' },
@@ -24,6 +26,7 @@ export default function TemplateGalleryPage() {
   const [search, setSearch] = useState('');
   const [category, setCategory] = useState('');
   const [previewTpl, setPreviewTpl] = useState(null);
+  const [showImportModal, setShowImportModal] = useState(false);
   const [notice, setNotice] = useState('');
 
   useEffect(() => {
@@ -42,9 +45,18 @@ export default function TemplateGalleryPage() {
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-slate-900 m-0">Template Gallery</h1>
           <p className="text-sm text-slate-600 mt-1 mb-0">
-            Browse built-in official correspondence and bilingual newsletter templates. Preview live layouts before creating a document.
+            Browse reusable official correspondence and bilingual newsletter templates. Preview live layouts or import templates before creating a document.
           </p>
         </div>
+        <button
+          type="button"
+          onClick={() => setShowImportModal(true)}
+          className="btn btn-sm text-white d-flex align-items-center gap-1.5 px-3 py-2 shrink-0"
+          style={{ backgroundColor: '#5B3B8C', borderColor: '#5B3B8C' }}
+        >
+          <Upload size={15} />
+          <span>Import Template</span>
+        </button>
       </div>
 
       {notice && (
@@ -103,7 +115,16 @@ export default function TemplateGalleryPage() {
           <p className="text-xs text-slate-500 m-0">
             Create a reusable custom template or start designing a document on a blank canvas.
           </p>
-          <div className="flex items-center justify-center gap-2 pt-1">
+          <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+            <button
+              type="button"
+              onClick={() => setShowImportModal(true)}
+              className="btn btn-sm text-white d-flex align-items-center gap-1.5 text-xs"
+              style={{ backgroundColor: '#5B3B8C', borderColor: '#5B3B8C' }}
+            >
+              <Upload size={13} />
+              <span>Import Template</span>
+            </button>
             <button
               type="button"
               onClick={() => navigate('/saved-templates')}
@@ -114,8 +135,7 @@ export default function TemplateGalleryPage() {
             <button
               type="button"
               onClick={() => navigate('/create')}
-              className="btn btn-sm text-white text-xs"
-              style={{ backgroundColor: '#5B3B8C', borderColor: '#5B3B8C' }}
+              className="btn btn-sm btn-outline-secondary text-xs"
             >
               Create Blank Document
             </button>
@@ -182,12 +202,20 @@ export default function TemplateGalleryPage() {
                     </button>
                     <button
                       type="button"
+                      title="Export template JSON"
+                      onClick={() => exportTemplateAsJson(tpl)}
+                      className="btn btn-sm btn-outline-secondary px-2 text-xs"
+                    >
+                      <Download size={13} />
+                    </button>
+                    <button
+                      type="button"
                       title="Save a customizable copy"
                       onClick={async () => {
                         await dispatch(duplicateTemplate(tpl.id));
                         setNotice(`Created customizable copy of "${tpl.templateName}" in Saved Templates.`);
                       }}
-                      className="btn btn-sm btn-outline-secondary px-2.5 text-xs"
+                      className="btn btn-sm btn-outline-secondary px-2 text-xs"
                     >
                       <Copy size={13} />
                     </button>
@@ -211,6 +239,16 @@ export default function TemplateGalleryPage() {
         template={previewTpl}
         onClose={() => setPreviewTpl(null)}
         onUseTemplate={handleUseTemplate}
+      />
+
+      <ImportTemplateModal
+        open={showImportModal}
+        onClose={() => setShowImportModal(false)}
+        onImported={(res) => {
+          setShowImportModal(false);
+          const count = res?.importedCount || res?.items?.length || 1;
+          setNotice(`Imported ${count} template${count === 1 ? '' : 's'} into Template Gallery.`);
+        }}
       />
     </div>
   );

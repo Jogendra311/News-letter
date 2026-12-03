@@ -1,9 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 import { useNavigate } from 'react-router-dom';
-import { FilePlus2, ArrowRight } from 'lucide-react';
+import { FilePlus2, ArrowRight, Upload } from 'lucide-react';
 import { fetchTemplates } from '../store/templatesSlice';
 import { documentsApi, templatesApi } from '../api/client';
+import ImportTemplateModal from '../components/templates/ImportTemplateModal';
 
 export default function CreateDocumentPage() {
   const dispatch = useDispatch();
@@ -17,6 +18,7 @@ export default function CreateDocumentPage() {
   const [pageSize, setPageSize] = useState('A4');
   const [orientation, setOrientation] = useState('portrait');
   const [submitting, setSubmitting] = useState(false);
+  const [showImportModal, setShowImportModal] = useState(false);
 
   useEffect(() => {
     dispatch(fetchTemplates());
@@ -219,10 +221,28 @@ export default function CreateDocumentPage() {
 
         {mode === 'template' ? (
           <div>
-            <label className="form-label text-xs font-semibold text-slate-700">Select Template</label>
+            <div className="flex items-center justify-between mb-1.5">
+              <label className="form-label text-xs font-semibold text-slate-700 m-0">Select Template</label>
+              <button
+                type="button"
+                onClick={() => setShowImportModal(true)}
+                className="btn btn-sm btn-outline-secondary py-1 px-2 text-xs d-inline-flex align-items-center gap-1"
+              >
+                <Upload size={12} />
+                <span>Import Template</span>
+              </button>
+            </div>
             {templates.length === 0 ? (
               <div className="p-3 rounded-lg border border-slate-200 bg-slate-50 text-xs text-slate-600">
-                No templates are currently saved. Create one in{' '}
+                No templates are currently saved.{' '}
+                <button
+                  type="button"
+                  onClick={() => setShowImportModal(true)}
+                  className="text-[#5B3B8C] font-semibold underline bg-transparent border-0 p-0"
+                >
+                  Import a template
+                </button>
+                , create one in{' '}
                 <button
                   type="button"
                   onClick={() => navigate('/saved-templates')}
@@ -307,6 +327,19 @@ export default function CreateDocumentPage() {
           </button>
         </div>
       </form>
+
+      <ImportTemplateModal
+        open={showImportModal}
+        onClose={() => setShowImportModal(false)}
+        onImported={(res) => {
+          setShowImportModal(false);
+          const first = res?.items?.[0];
+          if (first?.id) {
+            setMode('template');
+            setSelectedTemplateId(first.id);
+          }
+        }}
+      />
     </div>
   );
 }

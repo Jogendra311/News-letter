@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 import { useNavigate } from 'react-router-dom';
-import { Plus, Copy, Trash2, Edit3, Star, Eye } from 'lucide-react';
+import { Plus, Copy, Trash2, Edit3, Star, Eye, Upload, Download } from 'lucide-react';
 import {
   fetchTemplates,
   createTemplate,
@@ -12,6 +12,8 @@ import {
 import { templatesApi } from '../api/client';
 import ConfirmDialog from '../components/common/ConfirmDialog';
 import TemplatePreviewModal from '../components/templates/TemplatePreviewModal';
+import ImportTemplateModal from '../components/templates/ImportTemplateModal';
+import { exportTemplateAsJson } from '../shared/templateImportHelpers';
 
 export default function SavedTemplatesPage() {
   const dispatch = useDispatch();
@@ -19,6 +21,7 @@ export default function SavedTemplatesPage() {
   const { items } = useSelector((s) => s.templates);
 
   const [showCreateModal, setShowCreateModal] = useState(false);
+  const [showImportModal, setShowImportModal] = useState(false);
   const [newName, setNewName] = useState('');
   const [newCategory, setNewCategory] = useState('administrative');
   const [newDesc, setNewDesc] = useState('');
@@ -106,15 +109,25 @@ export default function SavedTemplatesPage() {
             Manage reusable custom templates. Built-in templates are protected and can be duplicated for customization.
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => setShowCreateModal(true)}
-          className="btn btn-sm text-white d-flex align-items-center gap-1.5 px-3 py-2 shrink-0"
-          style={{ backgroundColor: '#5B3B8C', borderColor: '#5B3B8C' }}
-        >
-          <Plus size={15} />
-          <span>Create Template From Scratch</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => setShowImportModal(true)}
+            className="btn btn-sm btn-outline-secondary d-flex align-items-center gap-1.5 px-3 py-2"
+          >
+            <Upload size={15} />
+            <span>Import Template</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowCreateModal(true)}
+            className="btn btn-sm text-white d-flex align-items-center gap-1.5 px-3 py-2"
+            style={{ backgroundColor: '#5B3B8C', borderColor: '#5B3B8C' }}
+          >
+            <Plus size={15} />
+            <span>Create Template From Scratch</span>
+          </button>
+        </div>
       </div>
 
       {notice && (
@@ -132,8 +145,20 @@ export default function SavedTemplatesPage() {
           </h2>
         </div>
         {customTemplates.length === 0 ? (
-          <div className="p-8 text-center text-sm text-slate-500">
-            No custom templates saved yet. Create one from scratch, duplicate a built-in template, or save an existing document as a template.
+          <div className="p-8 text-center text-sm text-slate-500 space-y-3">
+            <div>
+              No custom templates saved yet. Import a JSON/HTML/letterhead template, create one from scratch, or save an existing document as a template.
+            </div>
+            <div>
+              <button
+                type="button"
+                onClick={() => setShowImportModal(true)}
+                className="btn btn-sm btn-outline-secondary d-inline-flex align-items-center gap-1.5 text-xs"
+              >
+                <Upload size={13} />
+                <span>Import Template</span>
+              </button>
+            </div>
           </div>
         ) : (
           <div className="table-responsive">
@@ -192,6 +217,14 @@ export default function SavedTemplatesPage() {
                           title="Rename"
                         >
                           <Edit3 size={13} />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => exportTemplateAsJson(tpl)}
+                          className="btn btn-sm btn-outline-secondary p-1.5"
+                          title="Export JSON"
+                        >
+                          <Download size={13} />
                         </button>
                         <button
                           type="button"
@@ -361,6 +394,16 @@ export default function SavedTemplatesPage() {
         template={previewTpl}
         onClose={() => setPreviewTpl(null)}
         onUseTemplate={handleUseTemplate}
+      />
+
+      <ImportTemplateModal
+        open={showImportModal}
+        onClose={() => setShowImportModal(false)}
+        onImported={(res) => {
+          setShowImportModal(false);
+          const count = res?.importedCount || res?.items?.length || 1;
+          setNotice(`Imported ${count} template${count === 1 ? '' : 's'} into Custom Saved Templates.`);
+        }}
       />
     </div>
   );

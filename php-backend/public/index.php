@@ -70,6 +70,7 @@ $router->add('GET', '/api/documents/{id}/export/html', [$docCtrl, 'exportHtml'])
 
 // Templates
 $router->add('GET', '/api/templates', [$tplCtrl, 'index']);
+$router->add('POST', '/api/templates/import', [$tplCtrl, 'import']);
 $router->add('GET', '/api/templates/{id}', [$tplCtrl, 'show']);
 $router->add('POST', '/api/templates', [$tplCtrl, 'create']);
 $router->add('PUT', '/api/templates/{id}', [$tplCtrl, 'update']);

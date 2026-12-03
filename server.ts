@@ -418,6 +418,38 @@ const templateCreateSchema = z.object({
   isDefault: z.boolean().optional(),
 });
 
+const templateImportItemSchema = z.object({
+  templateName: z.string().trim().min(1).max(200).optional(),
+  name: z.string().trim().min(1).max(200).optional(),
+  title: z.string().trim().min(1).max(200).optional(),
+  categorySlug: z.string().trim().min(1).max(64).optional().default('administrative'),
+  documentType: z.string().trim().min(1).max(80).optional().default('Imported Template'),
+  description: z.string().max(1000).optional().default('Imported reusable template.'),
+  supportedLanguages: z.array(z.enum(['hi', 'en', 'bilingual'])).min(1).optional(),
+  languageMode: z.enum(['hi', 'en', 'bilingual']).optional(),
+  layoutStructure: z.record(z.string(), z.any()).optional(),
+  defaultContent: z.object({ pages: z.array(z.any()) }).optional(),
+  editableContent: z.object({ pages: z.array(z.any()) }).optional(),
+  pages: z.array(z.any()).optional(),
+  pageConfiguration: z
+    .object({
+      size: z.enum(['A4', 'Letter', 'Legal']).optional().default('A4'),
+      orientation: z.enum(['portrait', 'landscape']).optional().default('portrait'),
+      margins: z
+        .object({
+          top: z.number(),
+          right: z.number(),
+          bottom: z.number(),
+          left: z.number(),
+        })
+        .optional()
+        .default({ top: 15, right: 15, bottom: 15, left: 15 }),
+      showPageNumbers: z.boolean().optional().default(true),
+    })
+    .optional(),
+  isDefault: z.boolean().optional(),
+});
+
 // Helper: sanitize HTML for safe export
 function sanitizeHtmlFragment(html: string): string {
   return html
@@ -1504,6 +1536,103 @@ async function startServer() {
     appendAudit('template', tpl.id, 'create', { templateName: tpl.templateName }, req);
     saveDatabase(db);
     res.status(201).json(tpl);
+  });
+
+  app.post('/api/templates/import', (req, res) => {
+    const rawList = Array.isArray(req.body)
+      ? req.body
+      : Array.isArray(req.body?.templates)
+      ? req.body.templates
+      : Array.isArray(req.body?.items)
+      ? req.body.items
+      : [req.body];
+
+    if (!rawList.length) {
+      res.status(422).json({ error: 'No templates provided for import.' });
+      return;
+    }
+
+    const categoryNames: Record<string, string> = {
+      newsletter: 'Newsletter',
+      government: 'Government & Official',
+      business: 'Business Correspondence',
+      notices: 'Notices & Invitations',
+      administrative: 'Administrative',
+    };
+
+    const imported: StoredTemplate[] = [];
+    const now = new Date().toISOString();
+
+    for (let i = 0; i < rawList.length; i++) {
+      const parsed = templateImportItemSchema.safeParse(rawList[i]);
+      if (!parsed.success) {
+        res.status(422).json({
+          error: `Imported template #${i + 1} failed validation.`,
+          details: parsed.error.flatten(),
+        });
+        return;
+      }
+      const data = parsed.data;
+      const resolvedName = (data.templateName || data.name || data.title || '').trim();
+      if (!resolvedName) {
+        res.status(422).json({ error: `Imported template #${i + 1} is missing a template name.` });
+        return;
+      }
+
+      const rawPages = data.defaultContent?.pages || data.editableContent?.pages || data.pages;
+      if (!Array.isArray(rawPages) || rawPages.length === 0) {
+        res.status(422).json({ error: `Imported template "${resolvedName}" must contain at least one page.` });
+        return;
+      }
+
+      const safeCatSlug = categoryNames[data.categorySlug] ? data.categorySlug : 'administrative';
+      const supportedLanguages: LanguageMode[] =
+        data.supportedLanguages ||
+        (data.languageMode ? [data.languageMode] : ['bilingual', 'hi', 'en']);
+
+      if (data.isDefault) {
+        db.templates.forEach((t) => {
+          t.isDefault = false;
+        });
+      }
+
+      const tpl: StoredTemplate = {
+        id: crypto.randomUUID(),
+        slug: `${resolvedName.toLowerCase().replace(/[^a-z0-9]+/g, '-') || 'template'}-${crypto.randomBytes(3).toString('hex')}`,
+        templateName: resolvedName,
+        categorySlug: safeCatSlug,
+        categoryName: categoryNames[safeCatSlug] || 'Administrative',
+        documentType: data.documentType || 'Imported Template',
+        description: data.description || 'Imported reusable template.',
+        supportedLanguages,
+        layoutStructure: data.layoutStructure || {
+          gridSnapPx: 8,
+          themePrimary: '#5B3B8C',
+          themeAccent: '#0F172A',
+          headerEnabled: true,
+          footerEnabled: true,
+        },
+        defaultContent: { pages: rawPages } as EditableDocumentContent,
+        pageConfiguration: {
+          size: data.pageConfiguration?.size || 'A4',
+          orientation: data.pageConfiguration?.orientation || 'portrait',
+          margins: data.pageConfiguration?.margins || { top: 15, right: 15, bottom: 15, left: 15 },
+          showPageNumbers: data.pageConfiguration?.showPageNumbers ?? true,
+        },
+        templateVersion: 1,
+        isBuiltIn: false,
+        isDefault: Boolean(data.isDefault),
+        createdAt: now,
+        updatedAt: now,
+      };
+
+      db.templates.push(tpl);
+      imported.push(tpl);
+      appendAudit('template', tpl.id, 'import', { templateName: tpl.templateName }, req);
+    }
+
+    saveDatabase(db);
+    res.status(201).json({ importedCount: imported.length, items: imported });
   });
 
   app.put('/api/templates/:id', (req, res) => {
