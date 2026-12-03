@@ -1,5 +1,6 @@
 import React from 'react';
 import { resolveAssetUrl } from '../../api/client';
+import { resolveEffectsCss } from '../../shared/styleHelpers';
 import { BrandVector, StatCardIcon } from './BrandVectors';
 import { ShapeVisual } from './ShapeVisual';
 
@@ -27,6 +28,9 @@ export function sanitizeRichHtml(html) {
 
 export function StaticElementVisual({ element }) {
   const s = element.style || {};
+  const effects = resolveEffectsCss(s);
+  const opacity = s.opacity ?? 1;
+  const blendMode = s.mixBlendMode && s.mixBlendMode !== 'normal' ? s.mixBlendMode : undefined;
 
   if (element.type === 'shape' || element.type === 'divider') {
     return <ShapeVisual element={element} />;
@@ -39,13 +43,15 @@ export function StaticElementVisual({ element }) {
       element.type === 'logo-card'
         ? {
             backgroundColor: s.backgroundColor || '#FFFFFF',
-            border: `${s.borderWidth ?? 1.5}px solid ${s.borderColor || '#9E82C4'}`,
+            border: `${s.borderWidth ?? 1.5}px ${s.borderStyle || 'solid'} ${s.borderColor || '#9E82C4'}`,
             borderRadius: s.borderRadius || '10px',
             padding: `${s.padding ?? 8}px`,
-            boxShadow: '0 2px 8px rgba(102, 69, 149, 0.08)',
+            boxShadow: effects.boxShadow || '0 2px 8px rgba(102, 69, 149, 0.08)',
           }
         : {
             borderRadius: s.borderRadius || '0px',
+            border: s.borderWidth ? `${s.borderWidth}px ${s.borderStyle || 'solid'} ${s.borderColor || '#CBD5E1'}` : undefined,
+            boxShadow: effects.boxShadow,
           };
 
     return (
@@ -57,6 +63,10 @@ export function StaticElementVisual({ element }) {
           alignItems: 'center',
           justifyContent: 'center',
           overflow: 'hidden',
+          opacity,
+          filter: effects.layerBlurFilter,
+          mixBlendMode: blendMode,
+          boxSizing: 'border-box',
           ...cardStyle,
         }}
       >
@@ -79,7 +89,18 @@ export function StaticElementVisual({ element }) {
   if (element.type === 'stat-cards') {
     const cards = element.cards || [];
     return (
-      <div style={{ width: '100%', height: '100%', position: 'relative', display: 'flex', alignItems: 'center' }}>
+      <div
+        style={{
+          width: '100%',
+          height: '100%',
+          position: 'relative',
+          display: 'flex',
+          alignItems: 'center',
+          opacity,
+          filter: effects.layerBlurFilter,
+          mixBlendMode: blendMode,
+        }}
+      >
         {/* Undulating ribbon backdrop matching DAID newsletter */}
         <div
           style={{
@@ -88,6 +109,7 @@ export function StaticElementVisual({ element }) {
             borderRadius: '34px',
             background: s.backgroundGradient || 'linear-gradient(90deg, #8B5BB0 0%, #D96497 55%, #8D5DB2 100%)',
             opacity: 0.92,
+            boxShadow: effects.boxShadow,
           }}
         />
         <div
@@ -154,7 +176,19 @@ export function StaticElementVisual({ element }) {
   if (element.type === 'table') {
     const rows = element.rows || [];
     return (
-      <div style={{ width: '100%', height: '100%', overflow: 'hidden', background: '#FFFFFF' }}>
+      <div
+        style={{
+          width: '100%',
+          height: '100%',
+          overflow: 'hidden',
+          background: '#FFFFFF',
+          opacity,
+          borderRadius: s.borderRadius || '0px',
+          boxShadow: effects.boxShadow,
+          filter: effects.layerBlurFilter,
+          mixBlendMode: blendMode,
+        }}
+      >
         <table
           style={{
             width: '100%',
@@ -211,7 +245,12 @@ export function StaticElementVisual({ element }) {
         letterSpacing: s.letterSpacing ? `${s.letterSpacing}px` : undefined,
         padding: `${s.padding ?? 4}px`,
         borderRadius: s.borderRadius || '0px',
-        border: s.borderWidth ? `${s.borderWidth}px solid ${s.borderColor || '#CBD5E1'}` : undefined,
+        border: s.borderWidth ? `${s.borderWidth}px ${s.borderStyle || 'solid'} ${s.borderColor || '#CBD5E1'}` : undefined,
+        boxShadow: effects.boxShadow,
+        filter: effects.layerBlurFilter,
+        mixBlendMode: blendMode,
+        opacity,
+        boxSizing: 'border-box',
         overflow: 'hidden',
       }}
       dangerouslySetInnerHTML={{ __html: safeHtml }}
@@ -228,7 +267,9 @@ export function DocumentPageRenderer({
   pageRef,
 }) {
   const dims = getPageDimensions(pageConfiguration);
-  const sortedElements = [...(page?.elements || [])].sort((a, b) => (a.zIndex || 1) - (b.zIndex || 1));
+  const sortedElements = [...(page?.elements || [])]
+    .filter((el) => !el.hidden)
+    .sort((a, b) => (a.zIndex || 1) - (b.zIndex || 1));
 
   return (
     <div

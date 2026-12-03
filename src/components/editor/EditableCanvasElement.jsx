@@ -172,7 +172,7 @@ export default function EditableCanvasElement({
         nextH = h;
       }
 
-      if (mv.shiftKey && dir.length === 2) {
+      if ((mv.shiftKey || element.aspectRatioLocked) && dir.length === 2) {
         nextH = Math.max(minH, Math.round(nextW / aspect));
         if (dir.includes('n')) nextY = orig.y + (orig.h - nextH);
       }
@@ -232,6 +232,10 @@ export default function EditableCanvasElement({
   const s = element.style || {};
   const rot = s.rotation ? `rotate(${s.rotation}deg)` : undefined;
 
+  if (element.hidden && !isSelected) {
+    return null;
+  }
+
   const resizeHandles = [
     { dir: 'nw', style: { top: -5, left: -5, width: 9, height: 9, cursor: 'nwse-resize' } },
     { dir: 'ne', style: { top: -5, right: -5, width: 9, height: 9, cursor: 'nesw-resize' } },
@@ -263,6 +267,7 @@ export default function EditableCanvasElement({
         height: `${element.h}px`,
         zIndex: element.zIndex || 1,
         transform: rot,
+        opacity: element.hidden ? 0.25 : 1,
         cursor: disabledInteraction
           ? 'crosshair'
           : isEditingText
@@ -273,6 +278,8 @@ export default function EditableCanvasElement({
         outline: isSelected
           ? element.locked
             ? '1.5px dashed #DC2626'
+            : element.hidden
+            ? '1.5px dashed #64748B'
             : '1.5px solid #5B3B8C'
           : '1px dashed transparent',
         outlineOffset: '1px',

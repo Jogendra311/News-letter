@@ -31539,6 +31539,7 @@
   },
   "auditLogs": [
     {
+<<<<<<< HEAD
       "auditLogId": 272,
       "entityType": "document",
       "entityId": "22222222-2222-4222-8222-222222222201",
@@ -34344,10 +34345,20 @@
       },
       "clientIp": "127.0.0.1",
       "createdAt": "2026-12-03T07:49:29.871Z"
+=======
+      "auditLogId": 18,
+      "entityType": "document",
+      "entityId": "85f16339-9665-42f2-8d45-8484f9b260ee",
+      "action": "delete",
+      "details": {},
+      "clientIp": "127.0.0.1",
+      "createdAt": "2026-12-03T08:42:22.609Z"
+>>>>>>> eaeacccd8d802964799e7775d3a1e934ffd6df34
     },
     {
       "auditLogId": 17,
       "entityType": "document",
+<<<<<<< HEAD
       "entityId": "22222222-2222-4222-8222-222222222201",
       "action": "update",
       "details": {
@@ -34355,10 +34366,20 @@
       },
       "clientIp": "127.0.0.1",
       "createdAt": "2026-12-03T07:48:52.360Z"
+=======
+      "entityId": "85f16339-9665-42f2-8d45-8484f9b260ee",
+      "action": "export_html",
+      "details": {
+        "scope": "all"
+      },
+      "clientIp": "127.0.0.1",
+      "createdAt": "2026-12-03T08:42:22.602Z"
+>>>>>>> eaeacccd8d802964799e7775d3a1e934ffd6df34
     },
     {
       "auditLogId": 16,
       "entityType": "document",
+<<<<<<< HEAD
       "entityId": "22222222-2222-4222-8222-222222222201",
       "action": "update",
       "details": {
@@ -34366,6 +34387,15 @@
       },
       "clientIp": "127.0.0.1",
       "createdAt": "2026-12-03T07:48:50.097Z"
+=======
+      "entityId": "85f16339-9665-42f2-8d45-8484f9b260ee",
+      "action": "create",
+      "details": {
+        "title": "Smoke Test Teal Stripes Border Radius & Shadows"
+      },
+      "clientIp": "127.0.0.1",
+      "createdAt": "2026-12-03T08:42:22.579Z"
+>>>>>>> eaeacccd8d802964799e7775d3a1e934ffd6df34
     },
     {
       "auditLogId": 15,
@@ -34529,6 +34559,11 @@
       "createdAt": "2026-12-03T05:59:57.924Z"
     }
   ],
+<<<<<<< HEAD
   "nextVersionSeq": 61,
   "nextAuditSeq": 273
+=======
+  "nextVersionSeq": 8,
+  "nextAuditSeq": 19
+>>>>>>> eaeacccd8d802964799e7775d3a1e934ffd6df34
 }
