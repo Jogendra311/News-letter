@@ -119,7 +119,8 @@ interface StoredAsset {
   mimeType: string;
   fileExtension: string;
   fileSizeBytes: number;
-  assetCategory: 'logo' | 'letterhead' | 'photo' | 'illustration' | 'signature' | 'seal';
+  assetCategory: 'logo' | 'letterhead' | 'photo' | 'illustration' | 'signature' | 'seal' | 'font';
+  fontFamilyName?: string;
   widthPx: number | null;
   heightPx: number | null;
   sha256Hash: string;
@@ -549,6 +550,17 @@ function renderDocumentToSelfContainedHtml(doc: StoredDocument, scope: string): 
   const wPx = isLandscape ? 1123 : 794;
   const hPx = isLandscape ? 794 : 1123;
 
+  const fontFacesCss = (db?.assets || [])
+    .filter((a) => a.assetCategory === 'font' && a.dataUrl)
+    .map((a) => {
+      const fam = (a.fontFamilyName || a.originalName.replace(/\.(ttf|otf|woff2?)$/i, '').replace(/[_-]+/g, ' ').trim())
+        .replace(/['"\\]/g, '')
+        .slice(0, 64) || 'Custom Font';
+      const fmt = a.fileExtension === 'woff2' ? 'woff2' : a.fileExtension === 'woff' ? 'woff' : a.fileExtension === 'otf' ? 'opentype' : 'truetype';
+      return `@font-face { font-family: '${fam}'; src: url('${a.dataUrl}') format('${fmt}'); font-weight: 100 900; font-style: normal; font-display: swap; }`;
+    })
+    .join('\n  ');
+
   const pagesMarkup = pages
     .map((page) => {
       const els = [...(page.elements || [])]
@@ -568,7 +580,15 @@ function renderDocumentToSelfContainedHtml(doc: StoredDocument, scope: string): 
 <style>
   @page { size: ${cfg.size} ${cfg.orientation}; margin: 0; }
   * { box-sizing: border-box; }
+  ${fontFacesCss}
   body { margin: 0; padding: 24px; background: #e2e8f0; font-family: 'Noto Sans Devanagari', 'Plus Jakarta Sans', 'DM Sans', sans-serif; color: #1e293b; }
+  .doc-editable-rich { word-break: break-word; overflow-wrap: break-word; }
+  .doc-editable-rich p, .doc-editable-rich h1, .doc-editable-rich h2, .doc-editable-rich h3, .doc-editable-rich h4 { margin: 0 0 0.25em 0; }
+  .doc-editable-rich ul { list-style-type: disc; padding-left: 1.35em; margin: 0.2em 0; }
+  .doc-editable-rich ol { list-style-type: decimal; padding-left: 1.35em; margin: 0.2em 0; }
+  .doc-editable-rich li { margin-bottom: 0.15em; }
+  .doc-editable-rich p:last-child, .doc-editable-rich ul:last-child, .doc-editable-rich ol:last-child { margin-bottom: 0; }
+  .doc-editable-rich a { color: #2563eb; text-decoration: underline; }
   @media print { body { padding: 0; background: #ffffff; } .doc-page { margin: 0 !important; box-shadow: none !important; page-break-after: always; } }
 </style>
 </head>
@@ -731,12 +751,28 @@ function renderElementHtml(el: DocumentElement): string {
     return renderShapeHtml(el, base);
   }
   if (el.type === 'text' || el.type === 'header' || el.type === 'footer') {
-    const content = sanitizeHtmlFragment(el.html || escapeHtml(el.text || ''));
-    const bg = s.backgroundColor ? `background:${s.backgroundColor};` : '';
+    const rawHtml =
+      el.html !== undefined && el.html !== null && String(el.html) !== ''
+        ? el.html
+        : escapeHtml(el.text || '').replace(/\n/g, '<br/>');
+    const content = sanitizeHtmlFragment(rawHtml);
+    const fill = resolveFillCss(s, 'transparent');
+    const bg = fill.isNone ? 'background:transparent;' : `background:${escapeHtml(fill.backgroundCss)};`;
     const rad = s.borderRadius ? `border-radius:${escapeHtml(s.borderRadius)};` : '';
-    const pad = s.padding ? `padding:${s.padding}px;` : '';
-    const bdr = s.borderWidth ? `border:${s.borderWidth}px ${escapeHtml(s.borderStyle || 'solid')} ${escapeHtml(s.borderColor || '#CBD5E1')};box-sizing:border-box;` : '';
-    return `<div style="${base}${bg}${rad}${pad}${bdr}${boxShadowCss}${blurFilterCss}${op}${blend}font-family:${s.fontFamily || 'sans-serif'};font-size:${s.fontSize || 13}px;font-weight:${s.fontWeight || '400'};color:${s.color || '#1e293b'};text-align:${s.textAlign || 'left'};line-height:${s.lineHeight || 1.5};">${content}</div>`;
+    const padPx = Number(s.padding ?? 4);
+    const pad = `padding:${padPx}px;`;
+    const bdr = s.borderWidth ? `border:${s.borderWidth}px ${escapeHtml(s.borderStyle || 'solid')} ${escapeHtml(s.borderColor || '#CBD5E1')};` : '';
+    const fontStyle = s.fontStyle && s.fontStyle !== 'normal' ? `font-style:${escapeHtml(s.fontStyle)};` : '';
+    const textDeco = s.textDecoration && s.textDecoration !== 'none' ? `text-decoration:${escapeHtml(s.textDecoration)};` : '';
+    const textTrans = s.textTransform && s.textTransform !== 'none' ? `text-transform:${escapeHtml(s.textTransform)};` : '';
+    const letterSp = s.letterSpacing ? `letter-spacing:${Number(s.letterSpacing)}px;` : '';
+    const justify =
+      s.verticalAlign === 'middle'
+        ? 'center'
+        : s.verticalAlign === 'bottom'
+        ? 'flex-end'
+        : 'flex-start';
+    return `<div style="${base}${bg}${rad}${pad}${bdr}${boxShadowCss}${blurFilterCss}${op}${blend}box-sizing:border-box;overflow:hidden;display:flex;flex-direction:column;justify-content:${justify};font-family:${s.fontFamily || "'DM Sans', 'Noto Sans Devanagari', sans-serif"};font-size:${s.fontSize || 13}px;font-weight:${s.fontWeight || '400'};${fontStyle}${textDeco}${textTrans}${letterSp}color:${s.color || '#1e293b'};text-align:${s.textAlign || 'left'};line-height:${s.lineHeight ?? 1.5};"><div class="doc-editable-rich" style="width:100%;">${content}</div></div>`;
   }
   if (el.type === 'stat-cards' && el.cards) {
     const hasCustomFill = Boolean(s.fillType || s.backgroundColor || s.backgroundGradient);
@@ -1042,9 +1078,13 @@ const ALLOWED_MIME: Record<string, string> = {
   'image/jpeg': 'jpg',
   'image/webp': 'webp',
   'image/svg+xml': 'svg',
+  'font/ttf': 'ttf',
+  'font/otf': 'otf',
+  'font/woff': 'woff',
+  'font/woff2': 'woff2',
 };
 
-function detectMagicMime(buf: Buffer, declaredMime: string): string | null {
+function detectMagicMime(buf: Buffer, declaredMime: string, originalName = ''): string | null {
   if (buf.length >= 8 && buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47) {
     return 'image/png';
   }
@@ -1059,6 +1099,32 @@ function detectMagicMime(buf: Buffer, declaredMime: string): string | null {
     if (text.includes('<svg')) {
       return 'image/svg+xml';
     }
+  }
+  if (buf.length >= 4) {
+    const sig = buf.subarray(0, 4).toString('ascii');
+    if (sig === 'wOF2') return 'font/woff2';
+    if (sig === 'wOFF') return 'font/woff';
+    if (sig === 'OTTO') return 'font/otf';
+    if (
+      (buf[0] === 0x00 && buf[1] === 0x01 && buf[2] === 0x00 && buf[3] === 0x00) ||
+      sig === 'true' ||
+      sig === 'typ1'
+    ) {
+      return 'font/ttf';
+    }
+  }
+  const extLower = path.extname(originalName).toLowerCase();
+  if (extLower === '.woff2' && (declaredMime === 'font/woff2' || declaredMime === 'application/font-woff2')) {
+    return 'font/woff2';
+  }
+  if (extLower === '.woff' && (declaredMime === 'font/woff' || declaredMime === 'application/font-woff')) {
+    return 'font/woff';
+  }
+  if (extLower === '.otf' && (declaredMime === 'font/otf' || declaredMime === 'application/vnd.ms-opentype' || declaredMime === 'application/x-font-opentype')) {
+    return 'font/otf';
+  }
+  if (extLower === '.ttf' && (declaredMime === 'font/ttf' || declaredMime === 'application/x-font-ttf' || declaredMime === 'application/x-font-truetype')) {
+    return 'font/ttf';
   }
   return null;
 }
@@ -1862,9 +1928,9 @@ async function startServer() {
       return;
     }
 
-    const detectedMime = detectMagicMime(req.file.buffer, req.file.mimetype);
+    const detectedMime = detectMagicMime(req.file.buffer, req.file.mimetype, req.file.originalname);
     if (!detectedMime || !ALLOWED_MIME[detectedMime]) {
-      res.status(415).json({ error: 'Unsupported file format. Upload PNG, JPEG, WebP, or safe SVG.' });
+      res.status(415).json({ error: 'Unsupported file format. Upload PNG, JPEG, WebP, safe SVG, or TTF/OTF/WOFF/WOFF2 fonts.' });
       return;
     }
 
@@ -1877,25 +1943,38 @@ async function startServer() {
       }
     }
 
-    const validCats = ['logo', 'letterhead', 'photo', 'illustration', 'signature', 'seal'] as const;
-    const rawCat = String(req.body?.category || 'logo');
-    const assetCategory = (validCats as readonly string[]).includes(rawCat)
+    const validCats = ['logo', 'letterhead', 'photo', 'illustration', 'signature', 'seal', 'font'] as const;
+    const isFontFile = detectedMime.startsWith('font/');
+    const rawCat = String(req.body?.category || (isFontFile ? 'font' : 'logo'));
+    const assetCategory = isFontFile
+      ? 'font'
+      : (validCats as readonly string[]).includes(rawCat)
       ? (rawCat as StoredAsset['assetCategory'])
       : 'logo';
 
     const assetId = crypto.randomUUID();
+    const origBase = path.basename(req.file.originalname).slice(0, 255);
     const storedFileName = `${crypto.randomBytes(16).toString('hex')}.${ext}`;
     const base64Content = req.file.buffer.toString('base64');
     const dataUrl = `data:${detectedMime};base64,${base64Content}`;
+    const rawFamilyInput = typeof req.body?.fontFamily === 'string' ? req.body.fontFamily : '';
+    const fontFamilyName = isFontFile
+      ? (rawFamilyInput || origBase.replace(/\.(ttf|otf|woff2?)$/i, '').replace(/[_-]+/g, ' '))
+          .replace(/['"`\\<>]/g, '')
+          .replace(/\s+/g, ' ')
+          .trim()
+          .slice(0, 64) || 'Custom Font'
+      : undefined;
 
     const asset: StoredAsset = {
       id: assetId,
-      originalName: path.basename(req.file.originalname).slice(0, 255),
+      originalName: origBase,
       storedFileName,
       mimeType: detectedMime,
       fileExtension: ext,
       fileSizeBytes: req.file.size,
       assetCategory,
+      ...(fontFamilyName ? { fontFamilyName } : {}),
       widthPx: null,
       heightPx: null,
       sha256Hash: crypto.createHash('sha256').update(req.file.buffer).digest('hex'),

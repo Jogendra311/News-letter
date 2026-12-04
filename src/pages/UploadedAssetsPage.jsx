@@ -3,6 +3,7 @@ import { useDispatch, useSelector } from 'react-redux';
 import { Upload, Trash2 } from 'lucide-react';
 import { fetchAssets, uploadAsset, deleteAsset } from '../store/assetsSlice';
 import { resolveAssetUrl } from '../api/client';
+import { deriveFontFamilyName, formatCssFontFamily, isFontAsset } from '../shared/fontCatalog';
 import ConfirmDialog from '../components/common/ConfirmDialog';
 
 const ASSET_CATEGORIES = [
@@ -13,6 +14,7 @@ const ASSET_CATEGORIES = [
   { value: 'illustration', label: 'Illustrations' },
   { value: 'signature', label: 'Digital Signature Images' },
   { value: 'seal', label: 'Official Seals & Stamps' },
+  { value: 'font', label: 'Custom Fonts (.ttf, .otf, .woff2)' },
 ];
 
 export default function UploadedAssetsPage() {
@@ -74,10 +76,20 @@ export default function UploadedAssetsPage() {
               style={{ backgroundColor: '#5B3B8C', borderColor: '#5B3B8C' }}
             >
               <Upload size={14} />
-              <span>{uploading ? 'Uploading...' : 'Upload Image Asset'}</span>
+              <span>
+                {uploading
+                  ? 'Uploading...'
+                  : uploadCat === 'font'
+                  ? 'Upload Font File'
+                  : 'Upload Image Asset'}
+              </span>
               <input
                 type="file"
-                accept="image/png,image/jpeg,image/webp,image/svg+xml"
+                accept={
+                  uploadCat === 'font'
+                    ? '.ttf,.otf,.woff,.woff2,font/ttf,font/otf,font/woff,font/woff2'
+                    : 'image/png,image/jpeg,image/webp,image/svg+xml'
+                }
                 className="d-none"
                 onChange={handleFileChange}
                 disabled={uploading}
@@ -87,7 +99,7 @@ export default function UploadedAssetsPage() {
         </div>
 
         <div className="text-xs text-slate-500">
-          Allowed: PNG, JPEG, WebP, safe SVG (max 5 MB). Digital signature images are visual assets only.
+          Allowed: PNG, JPEG, WebP, safe SVG images, or TTF / OTF / WOFF / WOFF2 fonts (max 5 MB).
         </div>
       </div>
 
@@ -128,12 +140,29 @@ export default function UploadedAssetsPage() {
           {items.map((asset) => (
             <div key={asset.id} className="portal-card overflow-hidden flex flex-col">
               <div className="h-40 bg-slate-50 border-b border-slate-200 p-4 flex items-center justify-center">
-                <img
-                  src={asset.dataUrl || resolveAssetUrl(asset.url)}
-                  alt={asset.originalName}
-                  referrerPolicy="no-referrer"
-                  className="max-h-full max-w-full object-contain"
-                />
+                {isFontAsset(asset) ? (
+                  <div
+                    className="text-center space-y-1 px-2 overflow-hidden"
+                    style={{
+                      fontFamily: formatCssFontFamily(
+                        asset.fontFamilyName || deriveFontFamilyName(asset.originalName)
+                      ),
+                    }}
+                  >
+                    <div className="text-2xl font-semibold text-slate-800 truncate">Aa Bb Cc</div>
+                    <div className="text-base text-slate-700 truncate">अ आ इ · 0123456789</div>
+                    <div className="text-[11px] text-slate-500">
+                      {(asset.fileExtension || 'font').toUpperCase()} Custom Font
+                    </div>
+                  </div>
+                ) : (
+                  <img
+                    src={asset.dataUrl || resolveAssetUrl(asset.url)}
+                    alt={asset.originalName}
+                    referrerPolicy="no-referrer"
+                    className="max-h-full max-w-full object-contain"
+                  />
+                )}
               </div>
               <div className="p-3 flex items-start justify-between gap-2">
                 <div className="min-w-0">

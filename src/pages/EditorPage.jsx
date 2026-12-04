@@ -103,7 +103,17 @@ export default function EditorPage() {
   const [snapGuides, setSnapGuides] = useState([]);
   const [drawBox, setDrawBox] = useState(null);
   const [showAllShapesMenu, setShowAllShapesMenu] = useState(false);
+  const [editingTextId, setEditingTextId] = useState(null);
   const canvasSheetRef = useRef(null);
+  const activeRichRef = useRef({ id: null, execCommand: null, finishEdit: null });
+  const pendingRichCmdRef = useRef(null);
+
+  useEffect(() => {
+    if (editingTextId && selectedElementId !== editingTextId) {
+      activeRichRef.current?.finishEdit?.();
+      setEditingTextId(null);
+    }
+  }, [selectedElementId, editingTextId]);
 
   useEffect(() => {
     if (id) {
@@ -1118,6 +1128,7 @@ export default function EditorPage() {
                   key={el.id}
                   element={el}
                   isSelected={el.id === selectedElementId}
+                  isEditingTextProp={editingTextId === el.id}
                   zoom={zoom}
                   gridSnap={gridSnap}
                   snapEnabled={snapEnabled}
@@ -1129,6 +1140,26 @@ export default function EditorPage() {
                     dispatch(updateElement({ id: elId, patch, recordHistory }))
                   }
                   onSnapGuidesChange={setSnapGuides}
+                  onEditingTextChange={(elId, active, api) => {
+                    if (active) {
+                      setEditingTextId(elId);
+                      activeRichRef.current = { id: elId, ...api };
+                      if (
+                        pendingRichCmdRef.current &&
+                        pendingRichCmdRef.current.id === elId &&
+                        api?.execCommand
+                      ) {
+                        const { cmd, val } = pendingRichCmdRef.current;
+                        pendingRichCmdRef.current = null;
+                        api.execCommand(cmd, val);
+                      }
+                    } else {
+                      setEditingTextId((curr) => (curr === elId ? null : curr));
+                      if (activeRichRef.current?.id === elId) {
+                        activeRichRef.current = { id: null, execCommand: null, finishEdit: null };
+                      }
+                    }
+                  }}
                 />
               ))}
 
@@ -1206,6 +1237,32 @@ export default function EditorPage() {
             activePage={activePage}
             selectedElement={selectedElement}
             assets={assets}
+            isEditingActiveText={Boolean(selectedElement && editingTextId === selectedElement.id)}
+            onToggleEditText={() => {
+              if (!selectedElement) return;
+              if (editingTextId === selectedElement.id) {
+                activeRichRef.current?.finishEdit?.();
+                setEditingTextId(null);
+              } else {
+                setEditingTextId(selectedElement.id);
+              }
+            }}
+            onExecRichCommand={(cmd, val) => {
+              if (!selectedElement) return false;
+              if (activeRichRef.current?.id === selectedElement.id && activeRichRef.current.execCommand) {
+                return activeRichRef.current.execCommand(cmd, val);
+              }
+              pendingRichCmdRef.current = { id: selectedElement.id, cmd, val };
+              setEditingTextId(selectedElement.id);
+              return true;
+            }}
+            hasActiveTextSelection={() =>
+              Boolean(
+                selectedElement &&
+                  activeRichRef.current?.id === selectedElement.id &&
+                  activeRichRef.current.hasSelection?.()
+              )
+            }
             onUpdateElement={(elId, patch, recordHistory) =>
               dispatch(updateElement({ id: elId, patch, recordHistory }))
             }

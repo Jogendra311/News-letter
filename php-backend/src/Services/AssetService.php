@@ -15,9 +15,29 @@ final class AssetService
         'image/jpeg' => 'jpg',
         'image/webp' => 'webp',
         'image/svg+xml' => 'svg',
+        'font/ttf' => 'ttf',
+        'application/x-font-ttf' => 'ttf',
+        'application/x-font-truetype' => 'ttf',
+        'font/sfnt' => 'ttf',
+        'font/otf' => 'otf',
+        'application/vnd.ms-opentype' => 'otf',
+        'application/x-font-opentype' => 'otf',
+        'font/woff' => 'woff',
+        'application/font-woff' => 'woff',
+        'font/woff2' => 'woff2',
+        'application/font-woff2' => 'woff2',
     ];
 
-    private const ALLOWED_CATEGORIES = ['logo', 'letterhead', 'photo', 'illustration', 'signature', 'seal'];
+    private const ALLOWED_CATEGORIES = ['logo', 'letterhead', 'photo', 'illustration', 'signature', 'seal', 'font'];
+
+    private static function deriveFontFamilyName(string $originalName): string
+    {
+        $noExt = preg_replace('/\.(ttf|otf|woff2?)$/i', '', $originalName) ?? $originalName;
+        $clean = preg_replace('/[_-]+/', ' ', $noExt) ?? $noExt;
+        $clean = preg_replace('/[\'"`\\\\<>]/', '', $clean) ?? $clean;
+        $clean = trim((string)(preg_replace('/\s+/', ' ', $clean) ?? $clean));
+        return $clean !== '' ? mb_substr($clean, 0, 64) : 'Custom Font';
+    }
 
     public function list(array $query): array
     {
@@ -34,7 +54,7 @@ final class AssetService
         return array_map(static function (array $r): array {
             $b64 = (string)($r['Base64Content'] ?? '');
             $mime = (string)$r['MimeType'];
-            return [
+            $item = [
                 'id' => $r['AssetId'],
                 'originalName' => $r['OriginalName'],
                 'mimeType' => $mime,
@@ -48,6 +68,10 @@ final class AssetService
                 'url' => '/api/assets/' . $r['AssetId'] . '/file',
                 'createdAt' => $r['CreatedAt'],
             ];
+            if (($r['AssetCategory'] ?? '') === 'font') {
+                $item['fontFamilyName'] = self::deriveFontFamilyName((string)$r['OriginalName']);
+            }
+            return $item;
         }, $stmt->fetchAll());
     }
 
@@ -81,10 +105,20 @@ final class AssetService
 
         $rawBytes = file_get_contents($tmpPath);
         if ($rawBytes === false || $rawBytes === '') {
-            Response::error('Unable to read uploaded image file.', 400);
+            Response::error('Unable to read uploaded file.', 400);
         }
 
-        if ($ext === 'svg') {
+        $isFont = in_array($ext, ['ttf', 'otf', 'woff', 'woff2'], true);
+        if ($isFont) {
+            $canonicalFontMime = [
+                'ttf' => 'font/ttf',
+                'otf' => 'font/otf',
+                'woff' => 'font/woff',
+                'woff2' => 'font/woff2',
+            ];
+            $mimeType = $canonicalFontMime[$ext] ?? $mimeType;
+            $category = 'font';
+        } elseif ($ext === 'svg') {
             if (preg_match('/<(script|foreignObject|iframe)\b/i', $rawBytes) || preg_match('/\son\w+\s*=/i', $rawBytes)) {
                 Response::error('SVG file contains unsafe active content and was rejected.', 422);
             }
@@ -124,7 +158,7 @@ final class AssetService
         ]);
         $assetId = (string)$stmt->fetchColumn();
 
-        return [
+        $res = [
             'id' => $assetId,
             'originalName' => $originalName,
             'mimeType' => $mimeType,
@@ -137,6 +171,10 @@ final class AssetService
             'dataUrl' => "data:{$mimeType};base64,{$base64Content}",
             'url' => '/api/assets/' . $assetId . '/file',
         ];
+        if ($category === 'font') {
+            $res['fontFamilyName'] = self::deriveFontFamilyName($originalName);
+        }
+        return $res;
     }
 
     public function serveFile(string $id): never

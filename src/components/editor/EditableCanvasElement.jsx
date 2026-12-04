@@ -1,10 +1,16 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Lock, Move, RotateCw } from 'lucide-react';
-import { StaticElementVisual, sanitizeRichHtml } from '../renderer/DocumentPageRenderer';
+import { resolveEffectsCss, resolveFillCss } from '../../shared/styleHelpers';
+import {
+  StaticElementVisual,
+  resolveElementRichHtml,
+  sanitizeRichHtml,
+} from '../renderer/DocumentPageRenderer';
 
 export default function EditableCanvasElement({
   element,
   isSelected,
+  isEditingTextProp = false,
   zoom,
   gridSnap = 4,
   snapEnabled = true,
@@ -14,27 +20,144 @@ export default function EditableCanvasElement({
   onSelect,
   onUpdate,
   onSnapGuidesChange,
+  onEditingTextChange,
 }) {
-  const [isEditingText, setIsEditingText] = useState(false);
+  const [localEditingText, setLocalEditingText] = useState(false);
   const [rotatingAngle, setRotatingAngle] = useState(null);
   const textRef = useRef(null);
   const elRef = useRef(null);
   const interactionRef = useRef(null);
+  const savedRangeRef = useRef(null);
+  const lastLiveHtmlRef = useRef(null);
+  const wasEditingRef = useRef(false);
+  const elementRef = useRef(element);
+  elementRef.current = element;
 
   const isTextLike = element.type === 'text' || element.type === 'header' || element.type === 'footer';
+  const isEditingText = isTextLike && (isEditingTextProp || localEditingText);
   const isLine = element.type === 'divider' || element.shapeKind === 'line';
 
+  const saveCurrentSelection = () => {
+    const sel = window.getSelection();
+    if (!sel || sel.rangeCount === 0 || !textRef.current) return;
+    const range = sel.getRangeAt(0);
+    if (textRef.current.contains(range.commonAncestorContainer)) {
+      savedRangeRef.current = range.cloneRange();
+    }
+  };
+
+  const commitRichText = (recordHistory = true) => {
+    if (!textRef.current) return;
+    const nextHtml = sanitizeRichHtml(textRef.current.innerHTML);
+    const nextText = textRef.current.innerText;
+    lastLiveHtmlRef.current = nextHtml;
+    onUpdate(elementRef.current.id, { html: nextHtml, text: nextText }, recordHistory);
+  };
+
+  const finishTextEditing = () => {
+    commitRichText(true);
+    setLocalEditingText(false);
+    onEditingTextChange?.(elementRef.current.id, false, null);
+  };
+
+  const execRichCommand = (cmd, val = null) => {
+    if (!textRef.current) return false;
+    textRef.current.focus();
+    const sel = window.getSelection();
+    if (
+      savedRangeRef.current &&
+      sel &&
+      (!sel.rangeCount || !textRef.current.contains(sel.getRangeAt(0).commonAncestorContainer))
+    ) {
+      sel.removeAllRanges();
+      sel.addRange(savedRangeRef.current);
+    }
+
+    if (cmd === 'createLink') {
+      const safeUrl = String(val || '').trim();
+      if (!safeUrl.startsWith('http://') && !safeUrl.startsWith('https://')) return false;
+      const activeRange = sel && sel.rangeCount > 0 ? sel.getRangeAt(0) : null;
+      if (!activeRange || activeRange.collapsed) {
+        const safeText = safeUrl
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;');
+        document.execCommand(
+          'insertHTML',
+          false,
+          `<a href="${safeText}" target="_blank" rel="noopener noreferrer">${safeText}</a>`
+        );
+      } else {
+        document.execCommand('createLink', false, safeUrl);
+      }
+    } else if (cmd === 'foreColor' || cmd === 'hiliteColor' || cmd === 'fontName') {
+      try {
+        document.execCommand('styleWithCSS', false, true);
+      } catch {
+        // ignore unsupported browsers
+      }
+      document.execCommand(cmd, false, val);
+    } else {
+      document.execCommand(cmd, false, val);
+    }
+
+    saveCurrentSelection();
+    commitRichText(true);
+    return true;
+  };
+
   useEffect(() => {
-    if (!isSelected) {
-      setIsEditingText(false);
+    if (!isSelected && isEditingText) {
+      commitRichText(true);
+      setLocalEditingText(false);
+      onEditingTextChange?.(elementRef.current.id, false, null);
     }
   }, [isSelected]);
 
   useEffect(() => {
-    if (isEditingText && textRef.current) {
+    if (isEditingText && !wasEditingRef.current && textRef.current) {
+      wasEditingRef.current = true;
+      const initialHtml = resolveElementRichHtml(elementRef.current);
+      textRef.current.innerHTML = initialHtml;
+      lastLiveHtmlRef.current = initialHtml;
       textRef.current.focus();
+      try {
+        const range = document.createRange();
+        range.selectNodeContents(textRef.current);
+        range.collapse(false);
+        const sel = window.getSelection();
+        sel?.removeAllRanges();
+        sel?.addRange(range);
+        savedRangeRef.current = range.cloneRange();
+      } catch {
+        // ignore range error
+      }
+      onEditingTextChange?.(elementRef.current.id, true, {
+        execCommand: execRichCommand,
+        finishEdit: finishTextEditing,
+        hasSelection: () => Boolean(savedRangeRef.current && !savedRangeRef.current.collapsed),
+      });
+    } else if (!isEditingText && wasEditingRef.current) {
+      wasEditingRef.current = false;
+      savedRangeRef.current = null;
+      onEditingTextChange?.(elementRef.current.id, false, null);
     }
   }, [isEditingText]);
+
+  useEffect(() => {
+    if (
+      isEditingText &&
+      textRef.current &&
+      document.activeElement !== textRef.current &&
+      element.html !== undefined &&
+      element.html !== lastLiveHtmlRef.current
+    ) {
+      const synced = resolveElementRichHtml(element);
+      textRef.current.innerHTML = synced;
+      lastLiveHtmlRef.current = synced;
+    }
+  }, [element.html, isEditingText]);
 
   const snap = (val) => (snapEnabled ? Math.round(val / gridSnap) * gridSnap : Math.round(val));
 
@@ -221,16 +344,27 @@ export default function EditableCanvasElement({
     window.addEventListener('pointerup', handleUp);
   };
 
-  const handleTextBlur = () => {
+  const handleTextBlur = (e) => {
     if (!textRef.current) return;
-    const nextHtml = sanitizeRichHtml(textRef.current.innerHTML);
-    const nextText = textRef.current.innerText;
-    onUpdate(element.id, { html: nextHtml, text: nextText }, true);
-    setIsEditingText(false);
+    saveCurrentSelection();
+    const nextFocus = e.relatedTarget;
+    if (nextFocus && nextFocus.closest?.('[data-properties-panel="true"]')) {
+      commitRichText(false);
+      return;
+    }
+    finishTextEditing();
   };
 
   const s = element.style || {};
   const rot = s.rotation ? `rotate(${s.rotation}deg)` : undefined;
+  const textEffects = resolveEffectsCss(s);
+  const textFill = resolveFillCss(s, 'transparent');
+  const textJustify =
+    s.verticalAlign === 'middle'
+      ? 'center'
+      : s.verticalAlign === 'bottom'
+      ? 'flex-end'
+      : 'flex-start';
 
   if (element.hidden && !isSelected) {
     return null;
@@ -256,7 +390,7 @@ export default function EditableCanvasElement({
         if (isTextLike && !element.locked) {
           e.stopPropagation();
           onSelect(element.id);
-          setIsEditingText(true);
+          setLocalEditingText(true);
         }
       }}
       style={{
@@ -275,7 +409,9 @@ export default function EditableCanvasElement({
           : element.locked
           ? 'not-allowed'
           : 'move',
-        outline: isSelected
+        outline: isEditingText
+          ? '2px dashed #5B3B8C'
+          : isSelected
           ? element.locked
             ? '1.5px dashed #DC2626'
             : element.hidden
@@ -290,12 +426,12 @@ export default function EditableCanvasElement({
     >
       {isEditingText && isTextLike ? (
         <div
-          ref={textRef}
-          contentEditable
-          suppressContentEditableWarning
-          onBlur={handleTextBlur}
-          onPointerDown={(e) => e.stopPropagation()}
-          className="doc-editable-rich focus:outline-none"
+          onPointerDown={(e) => {
+            e.stopPropagation();
+            if (e.target === e.currentTarget && textRef.current) {
+              textRef.current.focus();
+            }
+          }}
           style={{
             width: '100%',
             height: '100%',
@@ -304,17 +440,69 @@ export default function EditableCanvasElement({
             fontWeight: s.fontWeight || '400',
             fontStyle: s.fontStyle || 'normal',
             textDecoration: s.textDecoration || 'none',
+            textTransform: s.textTransform || 'none',
             color: s.color || '#1E293B',
-            backgroundColor: s.backgroundColor || 'rgba(255,255,255,0.92)',
+            background: textFill.isNone ? 'transparent' : textFill.backgroundCss,
             textAlign: s.textAlign || 'left',
             lineHeight: s.lineHeight ?? 1.5,
             letterSpacing: s.letterSpacing ? `${s.letterSpacing}px` : undefined,
             padding: `${s.padding ?? 4}px`,
             borderRadius: s.borderRadius || '0px',
+            border: s.borderWidth
+              ? `${s.borderWidth}px ${s.borderStyle || 'solid'} ${s.borderColor || '#CBD5E1'}`
+              : undefined,
+            boxShadow: textEffects.boxShadow || 'inset 0 0 0 1px rgba(91, 59, 140, 0.28)',
+            filter: textEffects.layerBlurFilter,
+            mixBlendMode: s.mixBlendMode && s.mixBlendMode !== 'normal' ? s.mixBlendMode : undefined,
+            opacity: s.opacity ?? 1,
+            boxSizing: 'border-box',
             overflow: 'auto',
+            display: 'flex',
+            flexDirection: 'column',
+            justifyContent: textJustify,
+            cursor: 'text',
           }}
-          dangerouslySetInnerHTML={{ __html: sanitizeRichHtml(element.html || element.text || '') }}
-        />
+        >
+          <div
+            ref={textRef}
+            contentEditable
+            suppressContentEditableWarning
+            onInput={() => {
+              saveCurrentSelection();
+              commitRichText(false);
+            }}
+            onMouseUp={saveCurrentSelection}
+            onKeyUp={saveCurrentSelection}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') {
+                e.preventDefault();
+                e.stopPropagation();
+                finishTextEditing();
+              }
+            }}
+            onBlur={handleTextBlur}
+            onPointerDown={(e) => e.stopPropagation()}
+            className="doc-editable-rich focus:outline-none"
+            style={{ width: '100%', minHeight: '1em', cursor: 'text' }}
+          />
+          <div
+            style={{
+              position: 'absolute',
+              bottom: '-20px',
+              left: 0,
+              fontSize: '10px',
+              backgroundColor: '#5B3B8C',
+              color: '#FFFFFF',
+              padding: '1px 6px',
+              borderRadius: '4px',
+              whiteSpace: 'nowrap',
+              pointerEvents: 'none',
+              zIndex: 101,
+            }}
+          >
+            Editing text · Esc or click outside to finish
+          </div>
+        </div>
       ) : (
         <StaticElementVisual element={element} />
       )}

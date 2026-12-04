@@ -40,6 +40,34 @@ final class ExportService
             $pagesHtml .= "<section class=\"doc-page\" style=\"width:{$widthMm}mm;min-height:{$heightMm}mm;background:{$bg};position:relative;overflow:hidden;margin:0 auto 16px auto;box-sizing:border-box;page-break-after:always;\">{$elementsHtml}</section>";
         }
 
+        $fontFacesCss = '';
+        try {
+            $pdo = Database::connection();
+            $fontStmt = $pdo->query("SELECT OriginalName, MimeType, FileExtension, Base64Content FROM dbo.Assets WHERE AssetCategory = 'font'");
+            foreach ($fontStmt->fetchAll() as $fr) {
+                if (empty($fr['Base64Content'])) {
+                    continue;
+                }
+                $noExt = preg_replace('/\.(ttf|otf|woff2?)$/i', '', (string)$fr['OriginalName']) ?? (string)$fr['OriginalName'];
+                $fam = trim((string)(preg_replace('/\s+/', ' ', (string)(preg_replace('/[\'"`\\\\<>]/', '', (string)(preg_replace('/[_-]+/', ' ', $noExt) ?? $noExt)) ?? $noExt)) ?? $noExt));
+                if ($fam === '') {
+                    $fam = 'Custom Font';
+                }
+                $ext = strtolower((string)($fr['FileExtension'] ?? 'ttf'));
+                $fmt = match ($ext) {
+                    'woff2' => 'woff2',
+                    'woff' => 'woff',
+                    'otf' => 'opentype',
+                    default => 'truetype',
+                };
+                $mime = (string)($fr['MimeType'] ?? 'font/ttf');
+                $b64 = (string)$fr['Base64Content'];
+                $fontFacesCss .= "@font-face { font-family: '{$fam}'; src: url('data:{$mime};base64,{$b64}') format('{$fmt}'); font-weight: 100 900; font-style: normal; font-display: swap; }\n  ";
+            }
+        } catch (\Throwable) {
+            // Skip custom font loading if DB unavailable
+        }
+
         return "<!doctype html>
 <html lang=\"hi\">
 <head>
@@ -47,7 +75,15 @@ final class ExportService
 <title>{$titleEsc}</title>
 <style>
   @page { size: {$pageCfg['size']} {$pageCfg['orientation']}; margin: 0; }
-  body { margin: 0; padding: 16px; background: #f1f5f9; font-family: 'Noto Sans Devanagari', 'Plus Jakarta Sans', sans-serif; color: #1e293b; }
+  * { box-sizing: border-box; }
+  {$fontFacesCss}body { margin: 0; padding: 16px; background: #f1f5f9; font-family: 'Noto Sans Devanagari', 'Plus Jakarta Sans', sans-serif; color: #1e293b; }
+  .doc-editable-rich { word-break: break-word; overflow-wrap: break-word; }
+  .doc-editable-rich p, .doc-editable-rich h1, .doc-editable-rich h2, .doc-editable-rich h3, .doc-editable-rich h4 { margin: 0 0 0.25em 0; }
+  .doc-editable-rich ul { list-style-type: disc; padding-left: 1.35em; margin: 0.2em 0; }
+  .doc-editable-rich ol { list-style-type: decimal; padding-left: 1.35em; margin: 0.2em 0; }
+  .doc-editable-rich li { margin-bottom: 0.15em; }
+  .doc-editable-rich p:last-child, .doc-editable-rich ul:last-child, .doc-editable-rich ol:last-child { margin-bottom: 0; }
+  .doc-editable-rich a { color: #2563eb; text-decoration: underline; }
   @media print { body { padding: 0; background: #ffffff; } .doc-page { margin: 0 !important; box-shadow: none !important; } }
 </style>
 </head>
@@ -203,16 +239,33 @@ final class ExportService
 
         if ($type === 'text' || $type === 'header' || $type === 'footer') {
             $color = Security::escapeHtml((string)($s['color'] ?? '#1e293b'));
-            $bg = Security::escapeHtml((string)($s['backgroundColor'] ?? 'transparent'));
+            $fill = $this->resolveFillCss($s, 'transparent');
+            $bg = $fill['isNone'] ? 'transparent' : Security::escapeHtml($fill['backgroundCss']);
+            $fontFamily = Security::escapeHtml((string)($s['fontFamily'] ?? "'DM Sans', 'Noto Sans Devanagari', sans-serif"));
             $fontSize = (float)($s['fontSize'] ?? 13);
+            $fontWeight = Security::escapeHtml((string)($s['fontWeight'] ?? '400'));
+            $fontStyle = (!empty($s['fontStyle']) && $s['fontStyle'] !== 'normal') ? 'font-style:' . Security::escapeHtml((string)$s['fontStyle']) . ';' : '';
+            $textDeco = (!empty($s['textDecoration']) && $s['textDecoration'] !== 'none') ? 'text-decoration:' . Security::escapeHtml((string)$s['textDecoration']) . ';' : '';
+            $textTrans = (!empty($s['textTransform']) && $s['textTransform'] !== 'none') ? 'text-transform:' . Security::escapeHtml((string)$s['textTransform']) . ';' : '';
+            $letterSp = !empty($s['letterSpacing']) ? 'letter-spacing:' . (float)$s['letterSpacing'] . 'px;' : '';
+            $lineHeight = (float)($s['lineHeight'] ?? 1.5);
+            $pad = (int)($s['padding'] ?? 4);
             $align = Security::escapeHtml((string)($s['textAlign'] ?? 'left'));
+            $justify = match ($s['verticalAlign'] ?? 'top') {
+                'middle' => 'center',
+                'bottom' => 'flex-end',
+                default => 'flex-start',
+            };
             $rad = Security::escapeHtml((string)($s['borderRadius'] ?? '0px'));
             $bw = (int)($s['borderWidth'] ?? 0);
             $bc = Security::escapeHtml((string)($s['borderColor'] ?? '#cbd5e1'));
             $bs = Security::escapeHtml((string)($s['borderStyle'] ?? 'solid'));
             $borderCss = $bw > 0 ? "border:{$bw}px {$bs} {$bc};" : '';
-            $content = Security::sanitizeRichTextHtml((string)($el['html'] ?? nl2br(Security::escapeHtml((string)($el['text'] ?? '')))));
-            return "<div style=\"{$basePos}opacity:{$opacity};{$blend}{$effects['boxShadow']}{$effects['blurFilter']}{$borderCss}border-radius:{$rad};color:{$color};background:{$bg};font-size:{$fontSize}px;text-align:{$align};line-height:1.5;padding:4px 8px;\">{$content}</div>";
+            $rawHtml = (isset($el['html']) && $el['html'] !== '')
+                ? (string)$el['html']
+                : nl2br(Security::escapeHtml((string)($el['text'] ?? '')));
+            $content = Security::sanitizeRichTextHtml($rawHtml);
+            return "<div style=\"{$basePos}opacity:{$opacity};{$blend}{$effects['boxShadow']}{$effects['blurFilter']}{$borderCss}border-radius:{$rad};overflow:hidden;display:flex;flex-direction:column;justify-content:{$justify};color:{$color};background:{$bg};font-family:{$fontFamily};font-size:{$fontSize}px;font-weight:{$fontWeight};{$fontStyle}{$textDeco}{$textTrans}{$letterSp}text-align:{$align};line-height:{$lineHeight};padding:{$pad}px;\"><div class=\"doc-editable-rich\" style=\"width:100%;\">{$content}</div></div>";
         }
 
         if ($type === 'stat-cards' && !empty($el['cards'])) {

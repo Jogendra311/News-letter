@@ -3727,6 +3727,134 @@
   },
   "auditLogs": [
     {
+      "auditLogId": 57,
+      "entityType": "asset",
+      "entityId": "6eeb5dd8-0992-4710-9453-ef6f31bbc741",
+      "action": "delete",
+      "details": {},
+      "clientIp": "127.0.0.1",
+      "createdAt": "2026-12-04T10:41:16.523Z"
+    },
+    {
+      "auditLogId": 56,
+      "entityType": "document",
+      "entityId": "ec7c3947-e5b6-4b1b-8bfa-239d084d4c6c",
+      "action": "delete",
+      "details": {},
+      "clientIp": "127.0.0.1",
+      "createdAt": "2026-12-04T10:41:16.509Z"
+    },
+    {
+      "auditLogId": 55,
+      "entityType": "document",
+      "entityId": "ec7c3947-e5b6-4b1b-8bfa-239d084d4c6c",
+      "action": "export_html",
+      "details": {
+        "scope": "all"
+      },
+      "clientIp": "127.0.0.1",
+      "createdAt": "2026-12-04T10:41:16.496Z"
+    },
+    {
+      "auditLogId": 54,
+      "entityType": "document",
+      "entityId": "ec7c3947-e5b6-4b1b-8bfa-239d084d4c6c",
+      "action": "create",
+      "details": {
+        "title": "__temp_rich_font_test__"
+      },
+      "clientIp": "127.0.0.1",
+      "createdAt": "2026-12-04T10:41:16.481Z"
+    },
+    {
+      "auditLogId": 53,
+      "entityType": "asset",
+      "entityId": "6eeb5dd8-0992-4710-9453-ef6f31bbc741",
+      "action": "upload",
+      "details": {
+        "originalName": "Smoke_Test-Sans.woff2",
+        "assetCategory": "font",
+        "storage": "db_base64"
+      },
+      "clientIp": "127.0.0.1",
+      "createdAt": "2026-12-04T10:41:16.466Z"
+    },
+    {
+      "auditLogId": 52,
+      "entityType": "asset",
+      "entityId": "7cdb20ba-130b-4769-8e5b-388fb12723d9",
+      "action": "delete",
+      "details": {},
+      "clientIp": "127.0.0.1",
+      "createdAt": "2026-12-04T10:41:16.442Z"
+    },
+    {
+      "auditLogId": 51,
+      "entityType": "document",
+      "entityId": "1c05ba97-3156-42ce-839f-86d5423b33c0",
+      "action": "delete",
+      "details": {},
+      "clientIp": "127.0.0.1",
+      "createdAt": "2026-12-04T10:41:16.426Z"
+    },
+    {
+      "auditLogId": 50,
+      "entityType": "document",
+      "entityId": "1c05ba97-3156-42ce-839f-86d5423b33c0",
+      "action": "export_html",
+      "details": {
+        "scope": "all"
+      },
+      "clientIp": "127.0.0.1",
+      "createdAt": "2026-12-04T10:41:06.310Z"
+    },
+    {
+      "auditLogId": 49,
+      "entityType": "document",
+      "entityId": "1c05ba97-3156-42ce-839f-86d5423b33c0",
+      "action": "create",
+      "details": {
+        "title": "__temp_rich_font_test__"
+      },
+      "clientIp": "127.0.0.1",
+      "createdAt": "2026-12-04T10:41:06.291Z"
+    },
+    {
+      "auditLogId": 48,
+      "entityType": "asset",
+      "entityId": "7cdb20ba-130b-4769-8e5b-388fb12723d9",
+      "action": "upload",
+      "details": {
+        "originalName": "Smoke_Test-Sans.woff2",
+        "assetCategory": "font",
+        "storage": "db_base64"
+      },
+      "clientIp": "127.0.0.1",
+      "createdAt": "2026-12-04T10:41:06.267Z"
+    },
+    {
+      "auditLogId": 47,
+      "entityType": "asset",
+      "entityId": "6236b49f-05b2-4047-9b55-bf155e7e5a5f",
+      "action": "delete",
+      "details": {},
+      "clientIp": "127.0.0.1",
+      "createdAt": "2026-12-04T10:41:06.230Z"
+    },
+    {
+      "auditLogId": 46,
+      "entityType": "asset",
+      "entityId": "6236b49f-05b2-4047-9b55-bf155e7e5a5f",
+      "action": "upload",
+      "details": {
+        "originalName": "Smoke_Test-Sans.woff2",
+        "assetCategory": "font",
+        "storage": "db_base64"
+      },
+      "clientIp": "127.0.0.1",
+      "createdAt": "2026-12-04T10:40:56.167Z"
+    },
+    {
       "auditLogId": 45,
       "entityType": "document",
       "entityId": "0f98fdc6-8380-44b1-8cbc-d17a9d552edc",
@@ -4202,6 +4330,6 @@
       "createdAt": "2026-12-03T05:59:57.924Z"
     }
   ],
-  "nextVersionSeq": 14,
-  "nextAuditSeq": 46
+  "nextVersionSeq": 16,
+  "nextAuditSeq": 58
 }

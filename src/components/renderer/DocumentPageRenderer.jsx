@@ -28,6 +28,19 @@ export function sanitizeRichHtml(html) {
     .replace(/(href|src)\s*=\s*("|\')\s*(javascript|vbscript):[^"']*\2/gi, '$1="#"');
 }
 
+export function resolveElementRichHtml(element) {
+  if (element?.html !== undefined && element?.html !== null && String(element.html) !== '') {
+    return sanitizeRichHtml(element.html);
+  }
+  const plain = String(element?.text || '');
+  if (!plain) return '';
+  return plain
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/\n/g, '<br/>');
+}
+
 export function StaticElementVisual({ element }) {
   const s = element.style || {};
   const effects = resolveEffectsCss(s);
@@ -243,10 +256,17 @@ export function StaticElementVisual({ element }) {
   }
 
   // Text / Header / Footer
-  const safeHtml = sanitizeRichHtml(element.html || element.text || '');
+  const safeHtml = resolveElementRichHtml(element);
+  const textFill = resolveFillCss(s, 'transparent');
+  const justifyContent =
+    s.verticalAlign === 'middle'
+      ? 'center'
+      : s.verticalAlign === 'bottom'
+      ? 'flex-end'
+      : 'flex-start';
+
   return (
     <div
-      className="doc-editable-rich"
       style={{
         width: '100%',
         height: '100%',
@@ -255,23 +275,34 @@ export function StaticElementVisual({ element }) {
         fontWeight: s.fontWeight || '400',
         fontStyle: s.fontStyle || 'normal',
         textDecoration: s.textDecoration || 'none',
+        textTransform: s.textTransform || 'none',
         color: s.color || '#1E293B',
-        backgroundColor: s.backgroundColor || 'transparent',
+        background: textFill.isNone ? 'transparent' : textFill.backgroundCss,
         textAlign: s.textAlign || 'left',
         lineHeight: s.lineHeight ?? 1.5,
         letterSpacing: s.letterSpacing ? `${s.letterSpacing}px` : undefined,
         padding: `${s.padding ?? 4}px`,
         borderRadius: s.borderRadius || '0px',
-        border: s.borderWidth ? `${s.borderWidth}px ${s.borderStyle || 'solid'} ${s.borderColor || '#CBD5E1'}` : undefined,
+        border: s.borderWidth
+          ? `${s.borderWidth}px ${s.borderStyle || 'solid'} ${s.borderColor || '#CBD5E1'}`
+          : undefined,
         boxShadow: effects.boxShadow,
         filter: effects.layerBlurFilter,
         mixBlendMode: blendMode,
         opacity,
         boxSizing: 'border-box',
         overflow: 'hidden',
+        display: 'flex',
+        flexDirection: 'column',
+        justifyContent,
       }}
-      dangerouslySetInnerHTML={{ __html: safeHtml }}
-    />
+    >
+      <div
+        className="doc-editable-rich"
+        style={{ width: '100%' }}
+        dangerouslySetInnerHTML={{ __html: safeHtml }}
+      />
+    </div>
   );
 }
 

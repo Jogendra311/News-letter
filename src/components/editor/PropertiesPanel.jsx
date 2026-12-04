@@ -1,12 +1,21 @@
 import React, { useEffect, useState } from 'react';
+import { useDispatch } from 'react-redux';
 import {
   Bold,
   Italic,
   Underline,
+  Strikethrough,
+  RemoveFormatting,
+  Highlighter,
+  Pencil,
+  Check,
   AlignLeft,
   AlignCenter,
   AlignRight,
   AlignJustify,
+  AlignVerticalJustifyStart,
+  AlignVerticalJustifyCenter,
+  AlignVerticalJustifyEnd,
   AlignStartVertical,
   AlignCenterVertical,
   AlignEndVertical,
@@ -35,8 +44,17 @@ import {
   ArrowDownToLine,
   Link as LinkIcon,
   RefreshCw,
+  Upload,
 } from 'lucide-react';
 import { resolveAssetUrl } from '../../api/client';
+import { deleteAsset, uploadAsset } from '../../store/assetsSlice';
+import {
+  BUILTIN_FONT_GROUPS,
+  FONT_STYLE_OPTIONS,
+  deriveFontFamilyName,
+  formatCssFontFamily,
+  getCustomFontOptions,
+} from '../../shared/fontCatalog';
 import { COLOR_PRESETS, SHAPE_CATEGORIES } from '../../shared/shapeCatalog';
 import {
   BLEND_MODES,
@@ -45,14 +63,6 @@ import {
   formatCornerRadius,
   parseCornerRadius,
 } from '../../shared/styleHelpers';
-
-const FONT_OPTIONS = [
-  { label: 'Noto Sans Devanagari (Hindi)', value: "'Noto Sans Devanagari', sans-serif" },
-  { label: 'Noto Serif Devanagari (Hindi Serif)', value: "'Noto Serif Devanagari', serif" },
-  { label: 'Plus Jakarta Sans (Display)', value: "'Plus Jakarta Sans', sans-serif" },
-  { label: 'DM Sans (Body)', value: "'DM Sans', sans-serif" },
-  { label: 'JetBrains Mono (Tabular)', value: "'JetBrains Mono', monospace" },
-];
 
 const SPECIAL_CHARS = ['।', '॥', '»', '•', '–', '—', '₹', '©', '™', '°'];
 const RADIUS_PRESETS = [
@@ -69,6 +79,10 @@ export default function PropertiesPanel({
   activePage,
   selectedElement,
   assets,
+  isEditingActiveText = false,
+  onToggleEditText,
+  onExecRichCommand,
+  hasActiveTextSelection,
   onUpdateElement,
   onDeleteElement,
   onDuplicateElement,
@@ -78,19 +92,39 @@ export default function PropertiesPanel({
   onUpdatePageConfig,
   onUpdatePageProps,
 }) {
+  const dispatch = useDispatch();
   const [linkInput, setLinkInput] = useState('');
   const [showLinkBox, setShowLinkBox] = useState(false);
+  const [fontUploading, setFontUploading] = useState(false);
+  const [fontUploadError, setFontUploadError] = useState('');
   const [independentCorners, setIndependentCorners] = useState(false);
   const [radiusDraft, setRadiusDraft] = useState(null);
   const [cornerDrafts, setCornerDrafts] = useState({});
+  const [fontSizeDraft, setFontSizeDraft] = useState(null);
+  const [lineHeightDraft, setLineHeightDraft] = useState(null);
+  const [letterSpacingDraft, setLetterSpacingDraft] = useState(null);
+  const [paddingDraft, setPaddingDraft] = useState(null);
 
   useEffect(() => {
     setRadiusDraft(null);
     setCornerDrafts({});
+    setFontSizeDraft(null);
+    setLineHeightDraft(null);
+    setLetterSpacingDraft(null);
+    setPaddingDraft(null);
+    setShowLinkBox(false);
+    setFontUploadError('');
   }, [selectedElement?.id, selectedElement?.style?.borderRadius]);
 
-  const execFormat = (cmd, val = null) => {
+  const customFonts = getCustomFontOptions(assets);
+  const allBuiltinFontValues = BUILTIN_FONT_GROUPS.flatMap((g) => g.fonts.map((f) => f.value));
+
+  const runRichCmd = (cmd, val = null) => {
+    if (onExecRichCommand) {
+      return onExecRichCommand(cmd, val);
+    }
     document.execCommand(cmd, false, val);
+    return true;
   };
 
   if (!selectedElement) {
@@ -102,7 +136,7 @@ export default function PropertiesPanel({
     };
 
     return (
-      <div className="p-4 space-y-4 text-sm">
+      <div data-properties-panel="true" className="p-4 space-y-4 text-sm">
         <div>
           <h3 className="text-sm font-bold text-slate-900 m-0">Page &amp; Layout Settings</h3>
           <p className="text-xs text-slate-500 mt-0.5 mb-0">
@@ -221,7 +255,7 @@ export default function PropertiesPanel({
   const supportsBackdropFill = isShapeLike && !isLine && !isCssBoxShape;
   const isBilingualMultiPage = (doc.editableContent?.pages?.length || 0) > 1;
 
-  const defaultSolidFill = isImageLike
+  const defaultSolidFill = isImageLike || isTextLike
     ? '#FFFFFF'
     : activeShapeKind === 'diagonal-stripes-teal'
     ? '#0D9488'
@@ -235,7 +269,7 @@ export default function PropertiesPanel({
     ? 'gradient'
     : s.backgroundColor === 'transparent'
     ? 'none'
-    : el.type === 'image' && !s.backgroundColor
+    : (el.type === 'image' || isTextLike) && !s.backgroundColor
     ? 'none'
     : isStatCards && !s.backgroundColor
     ? 'gradient'
@@ -326,7 +360,7 @@ export default function PropertiesPanel({
   };
 
   return (
-    <div className="p-4 space-y-4 text-sm overflow-y-auto h-full">
+    <div data-properties-panel="true" className="p-4 space-y-4 text-sm overflow-y-auto h-full">
       {/* Header & Quick Actions */}
       <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-200">
         <div className="min-w-0">
@@ -756,56 +790,120 @@ export default function PropertiesPanel({
       {/* Text / Header / Footer Controls */}
       {isTextLike && (
         <div className="space-y-3 pt-2 border-t border-slate-200">
+          <div className="flex items-center justify-between gap-2">
+            <div className="text-xs font-semibold text-slate-700">Text &amp; Formatting</div>
+            <button
+              type="button"
+              onClick={() => onToggleEditText?.()}
+              className={`btn btn-sm py-0.5 px-2 text-xs d-inline-flex align-items-center gap-1 ${
+                isEditingActiveText ? 'btn-success' : 'btn-outline-primary'
+              }`}
+            >
+              {isEditingActiveText ? <Check size={12} /> : <Pencil size={12} />}
+              <span>{isEditingActiveText ? 'Done Editing' : 'Edit Text'}</span>
+            </button>
+          </div>
+
+          <div
+            className={`px-2 py-1.5 rounded text-[11px] border ${
+              isEditingActiveText
+                ? 'bg-[#F3EFFA] border-[#D8C9EE] text-[#4A2E75]'
+                : 'bg-slate-50 border-slate-200 text-slate-600'
+            }`}
+          >
+            {isEditingActiveText
+              ? 'Inline edit mode active: select words on canvas to format, add lists, or insert links.'
+              : 'Styling applies to entire text box. Double-click box or click Edit Text for inline edits.'}
+          </div>
+
           <div>
-            <div className="text-xs font-semibold text-slate-700 mb-1.5">Rich Text &amp; Lists</div>
             <div className="flex flex-wrap gap-1">
               <button
                 type="button"
-                title="Bold"
-                onMouseDown={(e) => {
-                  e.preventDefault();
-                  execFormat('bold');
+                title={isEditingActiveText ? 'Bold Selected Text' : 'Bold Entire Box'}
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => {
+                  if (isEditingActiveText) {
+                    runRichCmd('bold');
+                  } else {
+                    const isBold = s.fontWeight === '700' || s.fontWeight === 'bold';
+                    updateStyle({ fontWeight: isBold ? '400' : '700' });
+                  }
                 }}
-                onClick={() => updateStyle({ fontWeight: s.fontWeight === '700' ? '400' : '700' })}
-                className={`btn btn-sm p-1.5 ${s.fontWeight === '700' ? 'btn-dark' : 'btn-outline-secondary'}`}
+                className={`btn btn-sm p-1.5 ${
+                  !isEditingActiveText && (s.fontWeight === '700' || s.fontWeight === 'bold')
+                    ? 'btn-dark'
+                    : 'btn-outline-secondary'
+                }`}
               >
                 <Bold size={13} />
               </button>
               <button
                 type="button"
-                title="Italic"
-                onMouseDown={(e) => {
-                  e.preventDefault();
-                  execFormat('italic');
+                title={isEditingActiveText ? 'Italic Selected Text' : 'Italic Entire Box'}
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => {
+                  if (isEditingActiveText) {
+                    runRichCmd('italic');
+                  } else {
+                    updateStyle({ fontStyle: s.fontStyle === 'italic' ? 'normal' : 'italic' });
+                  }
                 }}
-                onClick={() => updateStyle({ fontStyle: s.fontStyle === 'italic' ? 'normal' : 'italic' })}
-                className={`btn btn-sm p-1.5 ${s.fontStyle === 'italic' ? 'btn-dark' : 'btn-outline-secondary'}`}
+                className={`btn btn-sm p-1.5 ${
+                  !isEditingActiveText && s.fontStyle === 'italic'
+                    ? 'btn-dark'
+                    : 'btn-outline-secondary'
+                }`}
               >
                 <Italic size={13} />
               </button>
               <button
                 type="button"
-                title="Underline"
-                onMouseDown={(e) => {
-                  e.preventDefault();
-                  execFormat('underline');
+                title={isEditingActiveText ? 'Underline Selected Text' : 'Underline Entire Box'}
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => {
+                  if (isEditingActiveText) {
+                    runRichCmd('underline');
+                  } else {
+                    updateStyle({
+                      textDecoration: s.textDecoration === 'underline' ? 'none' : 'underline',
+                    });
+                  }
                 }}
-                onClick={() =>
-                  updateStyle({ textDecoration: s.textDecoration === 'underline' ? 'none' : 'underline' })
-                }
                 className={`btn btn-sm p-1.5 ${
-                  s.textDecoration === 'underline' ? 'btn-dark' : 'btn-outline-secondary'
+                  !isEditingActiveText && s.textDecoration === 'underline'
+                    ? 'btn-dark'
+                    : 'btn-outline-secondary'
                 }`}
               >
                 <Underline size={13} />
               </button>
               <button
                 type="button"
-                title="Bullet List"
-                onMouseDown={(e) => {
-                  e.preventDefault();
-                  execFormat('insertUnorderedList');
+                title={isEditingActiveText ? 'Strikethrough Selected Text' : 'Strikethrough Entire Box'}
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => {
+                  if (isEditingActiveText) {
+                    runRichCmd('strikeThrough');
+                  } else {
+                    updateStyle({
+                      textDecoration: s.textDecoration === 'line-through' ? 'none' : 'line-through',
+                    });
+                  }
                 }}
+                className={`btn btn-sm p-1.5 ${
+                  !isEditingActiveText && s.textDecoration === 'line-through'
+                    ? 'btn-dark'
+                    : 'btn-outline-secondary'
+                }`}
+              >
+                <Strikethrough size={13} />
+              </button>
+              <button
+                type="button"
+                title="Bullet List"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => runRichCmd('insertUnorderedList')}
                 className="btn btn-sm btn-outline-secondary p-1.5"
               >
                 <List size={13} />
@@ -813,10 +911,8 @@ export default function PropertiesPanel({
               <button
                 type="button"
                 title="Numbered List"
-                onMouseDown={(e) => {
-                  e.preventDefault();
-                  execFormat('insertOrderedList');
-                }}
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => runRichCmd('insertOrderedList')}
                 className="btn btn-sm btn-outline-secondary p-1.5"
               >
                 <ListOrdered size={13} />
@@ -824,10 +920,43 @@ export default function PropertiesPanel({
               <button
                 type="button"
                 title="Insert Hyperlink"
+                onMouseDown={(e) => e.preventDefault()}
                 onClick={() => setShowLinkBox((v) => !v)}
-                className="btn btn-sm btn-outline-secondary p-1.5"
+                className={`btn btn-sm p-1.5 ${showLinkBox ? 'btn-dark' : 'btn-outline-secondary'}`}
               >
                 <LinkIcon size={13} />
+              </button>
+              <button
+                type="button"
+                title="Clear Inline Formatting"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => {
+                  if (isEditingActiveText) {
+                    runRichCmd('removeFormat');
+                  } else {
+                    const plain = el.text || '';
+                    const escaped = String(plain)
+                      .replace(/&/g, '&amp;')
+                      .replace(/</g, '&lt;')
+                      .replace(/>/g, '&gt;')
+                      .replace(/\n/g, '<br/>');
+                    onUpdateElement(
+                      el.id,
+                      {
+                        html: escaped,
+                        style: {
+                          fontWeight: '400',
+                          fontStyle: 'normal',
+                          textDecoration: 'none',
+                        },
+                      },
+                      true
+                    );
+                  }
+                }}
+                className="btn btn-sm btn-outline-secondary p-1.5"
+              >
+                <RemoveFormatting size={13} />
               </button>
             </div>
 
@@ -839,12 +968,33 @@ export default function PropertiesPanel({
                   placeholder="https://..."
                   value={linkInput}
                   onChange={(e) => setLinkInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      const normalized = /^https?:\/\//i.test(linkInput.trim())
+                        ? linkInput.trim()
+                        : linkInput.trim()
+                        ? `https://${linkInput.trim()}`
+                        : '';
+                      if (normalized) {
+                        runRichCmd('createLink', normalized);
+                      }
+                      setShowLinkBox(false);
+                      setLinkInput('');
+                    }
+                  }}
                 />
                 <button
                   type="button"
+                  onMouseDown={(e) => e.preventDefault()}
                   onClick={() => {
-                    if (linkInput.startsWith('http://') || linkInput.startsWith('https://')) {
-                      execFormat('createLink', linkInput);
+                    const normalized = /^https?:\/\//i.test(linkInput.trim())
+                      ? linkInput.trim()
+                      : linkInput.trim()
+                      ? `https://${linkInput.trim()}`
+                      : '';
+                    if (normalized) {
+                      runRichCmd('createLink', normalized);
                     }
                     setShowLinkBox(false);
                     setLinkInput('');
@@ -857,37 +1007,284 @@ export default function PropertiesPanel({
             )}
           </div>
 
-          <div className="flex flex-wrap gap-1">
-            {[
-              { align: 'left', Icon: AlignLeft },
-              { align: 'center', Icon: AlignCenter },
-              { align: 'right', Icon: AlignRight },
-              { align: 'justify', Icon: AlignJustify },
-            ].map(({ align, Icon }) => (
-              <button
-                key={align}
-                type="button"
-                onClick={() => updateStyle({ textAlign: align })}
-                className={`btn btn-sm p-1.5 ${s.textAlign === align ? 'btn-dark' : 'btn-outline-secondary'}`}
-              >
-                <Icon size={13} />
-              </button>
-            ))}
+          {isEditingActiveText && (
+            <div className="grid grid-cols-2 gap-2 p-2 rounded border border-slate-200 bg-slate-50">
+              <div>
+                <label className="text-[10px] text-slate-600 block mb-0.5">Selection Color</label>
+                <input
+                  type="color"
+                  className="form-control form-control-color w-100"
+                  defaultValue={s.color || '#1E293B'}
+                  onChange={(e) => runRichCmd('foreColor', e.target.value)}
+                />
+              </div>
+              <div>
+                <label className="text-[10px] text-slate-600 flex items-center justify-between mb-0.5">
+                  <span className="inline-flex items-center gap-1">
+                    <Highlighter size={10} />
+                    <span>Highlight</span>
+                  </span>
+                  <button
+                    type="button"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => runRichCmd('hiliteColor', 'transparent')}
+                    className="text-[10px] text-slate-500 hover:text-slate-800 border-0 bg-transparent p-0"
+                  >
+                    Clear
+                  </button>
+                </label>
+                <input
+                  type="color"
+                  className="form-control form-control-color w-100"
+                  defaultValue="#FEF08A"
+                  onChange={(e) => runRichCmd('hiliteColor', e.target.value)}
+                />
+              </div>
+            </div>
+          )}
+
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between gap-1">
+              <div className="flex gap-1 flex-1">
+                {[
+                  { align: 'left', title: 'Align Left', Icon: AlignLeft },
+                  { align: 'center', title: 'Align Center', Icon: AlignCenter },
+                  { align: 'right', title: 'Align Right', Icon: AlignRight },
+                  { align: 'justify', title: 'Justify', Icon: AlignJustify },
+                ].map(({ align, title, Icon }) => (
+                  <button
+                    key={align}
+                    type="button"
+                    title={title}
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => updateStyle({ textAlign: align })}
+                    className={`btn btn-sm p-1.5 flex-1 d-flex justify-content-center ${
+                      (s.textAlign || 'left') === align ? 'btn-dark' : 'btn-outline-secondary'
+                    }`}
+                  >
+                    <Icon size={13} />
+                  </button>
+                ))}
+              </div>
+              <div className="flex gap-1">
+                {[
+                  { vAlign: 'top', title: 'Vertical Top', Icon: AlignVerticalJustifyStart },
+                  { vAlign: 'middle', title: 'Vertical Middle', Icon: AlignVerticalJustifyCenter },
+                  { vAlign: 'bottom', title: 'Vertical Bottom', Icon: AlignVerticalJustifyEnd },
+                ].map(({ vAlign, title, Icon }) => (
+                  <button
+                    key={vAlign}
+                    type="button"
+                    title={title}
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => updateStyle({ verticalAlign: vAlign })}
+                    className={`btn btn-sm p-1.5 ${
+                      (s.verticalAlign || 'top') === vAlign ? 'btn-dark' : 'btn-outline-secondary'
+                    }`}
+                  >
+                    <Icon size={13} />
+                  </button>
+                ))}
+              </div>
+            </div>
           </div>
 
-          <div>
-            <label className="form-label text-xs font-semibold text-slate-700 mb-1">Font Family</label>
+          <div className="space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <label className="form-label text-xs font-semibold text-slate-700 mb-0">
+                Font Family
+              </label>
+              <label
+                className="btn btn-sm btn-outline-primary py-0 px-1.5 text-[11px] d-inline-flex align-items-center gap-1 cursor-pointer mb-0"
+                title="Upload Custom Font (.ttf, .otf, .woff, .woff2)"
+              >
+                <Upload size={11} />
+                <span>{fontUploading ? 'Uploading...' : 'Upload Font'}</span>
+                <input
+                  type="file"
+                  accept=".ttf,.otf,.woff,.woff2,font/ttf,font/otf,font/woff,font/woff2"
+                  className="d-none"
+                  disabled={fontUploading}
+                  onChange={async (e) => {
+                    const file = e.target.files?.[0];
+                    if (!file) return;
+                    setFontUploading(true);
+                    setFontUploadError('');
+                    try {
+                      const uploaded = await dispatch(
+                        uploadAsset({ file, category: 'font' })
+                      ).unwrap();
+                      const familyName =
+                        uploaded.fontFamilyName || deriveFontFamilyName(uploaded.originalName);
+                      const cssFamily = formatCssFontFamily(familyName);
+                      if (isEditingActiveText && hasActiveTextSelection?.()) {
+                        runRichCmd('fontName', cssFamily);
+                      } else {
+                        updateStyle({ fontFamily: cssFamily });
+                      }
+                    } catch (err) {
+                      setFontUploadError(
+                        err?.response?.data?.error ||
+                          err?.message ||
+                          'Font upload failed. Upload .ttf, .otf, .woff, or .woff2.'
+                      );
+                    } finally {
+                      setFontUploading(false);
+                      e.target.value = '';
+                    }
+                  }}
+                />
+              </label>
+            </div>
+
+            {fontUploadError && (
+              <div className="text-[11px] text-red-600 bg-red-50 border border-red-200 rounded px-2 py-1">
+                {fontUploadError}
+              </div>
+            )}
+
             <select
               className="form-select form-select-sm text-xs"
               value={s.fontFamily || "'DM Sans', sans-serif"}
-              onChange={(e) => updateStyle({ fontFamily: e.target.value })}
+              onChange={(e) => {
+                const nextFamily = e.target.value;
+                if (isEditingActiveText && hasActiveTextSelection?.()) {
+                  runRichCmd('fontName', nextFamily);
+                } else {
+                  updateStyle({ fontFamily: nextFamily });
+                }
+              }}
             >
-              {FONT_OPTIONS.map((f) => (
-                <option key={f.value} value={f.value}>
-                  {f.label}
-                </option>
+              {!allBuiltinFontValues.includes(s.fontFamily || "'DM Sans', sans-serif") &&
+                !customFonts.some((cf) => cf.value === s.fontFamily) &&
+                s.fontFamily && (
+                  <option value={s.fontFamily}>{s.fontFamily.replace(/['"]/g, '')}</option>
+                )}
+              {customFonts.length > 0 && (
+                <optgroup label="Uploaded Custom Fonts">
+                  {customFonts.map((f) => (
+                    <option key={f.id} value={f.value}>
+                      {f.label} ({f.format.toUpperCase()})
+                    </option>
+                  ))}
+                </optgroup>
+              )}
+              {BUILTIN_FONT_GROUPS.map((grp) => (
+                <optgroup key={grp.label} label={grp.label}>
+                  {grp.fonts.map((f) => (
+                    <option key={f.value} value={f.value}>
+                      {f.label}
+                    </option>
+                  ))}
+                </optgroup>
               ))}
             </select>
+
+            {customFonts.length > 0 && (
+              <div className="space-y-1 p-1.5 rounded border border-slate-200 bg-slate-50 max-h-24 overflow-y-auto">
+                <div className="text-[10px] font-semibold text-slate-500 px-0.5">
+                  Uploaded Custom Fonts ({customFonts.length})
+                </div>
+                {customFonts.map((cf) => {
+                  const isActive = (s.fontFamily || '') === cf.value;
+                  return (
+                    <div
+                      key={cf.id}
+                      className={`flex items-center justify-between gap-1 px-1.5 py-0.5 rounded text-[11px] ${
+                        isActive ? 'bg-[#F3EFFA] text-[#5B3B8C] font-semibold' : 'bg-white text-slate-700'
+                      }`}
+                    >
+                      <button
+                        type="button"
+                        onMouseDown={(e) => e.preventDefault()}
+                        onClick={() => {
+                          if (isEditingActiveText && hasActiveTextSelection?.()) {
+                            runRichCmd('fontName', cf.value);
+                          } else {
+                            updateStyle({ fontFamily: cf.value });
+                          }
+                        }}
+                        className="border-0 bg-transparent p-0 text-left truncate flex-1"
+                        style={{ fontFamily: cf.value, color: 'inherit' }}
+                        title={`Apply ${cf.label}`}
+                      >
+                        {cf.label}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => dispatch(deleteAsset(cf.id))}
+                        className="btn btn-sm border-0 bg-transparent text-slate-400 hover:text-red-600 p-0"
+                        title={`Delete ${cf.label}`}
+                      >
+                        <Trash2 size={11} />
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            {/* Figma-Style Font Weight/Style & Text Case */}
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className="form-label text-[11px] text-slate-600 mb-0.5">Font Style</label>
+                <select
+                  className="form-select form-select-sm text-xs"
+                  value={`${s.fontWeight === 'bold' ? '700' : s.fontWeight || '400'}|${
+                    s.fontStyle === 'italic' ? 'italic' : 'normal'
+                  }`}
+                  onChange={(e) => {
+                    const [w, st] = e.target.value.split('|');
+                    updateStyle({ fontWeight: w, fontStyle: st });
+                  }}
+                >
+                  {!FONT_STYLE_OPTIONS.some(
+                    (o) =>
+                      `${o.weight}|${o.style}` ===
+                      `${s.fontWeight === 'bold' ? '700' : s.fontWeight || '400'}|${
+                        s.fontStyle === 'italic' ? 'italic' : 'normal'
+                      }`
+                  ) && (
+                    <option
+                      value={`${s.fontWeight === 'bold' ? '700' : s.fontWeight || '400'}|${
+                        s.fontStyle === 'italic' ? 'italic' : 'normal'
+                      }`}
+                    >
+                      Custom ({s.fontWeight || '400'})
+                    </option>
+                  )}
+                  {FONT_STYLE_OPTIONS.map((opt) => (
+                    <option key={`${opt.weight}|${opt.style}`} value={`${opt.weight}|${opt.style}`}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="form-label text-[11px] text-slate-600 mb-0.5">Text Case</label>
+                <div className="flex gap-1">
+                  {[
+                    { id: 'none', label: '—', title: 'As Typed' },
+                    { id: 'uppercase', label: 'AA', title: 'UPPERCASE' },
+                    { id: 'lowercase', label: 'aa', title: 'lowercase' },
+                    { id: 'capitalize', label: 'Aa', title: 'Capitalize Words' },
+                  ].map((c) => (
+                    <button
+                      key={c.id}
+                      type="button"
+                      title={c.title}
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={() => updateStyle({ textTransform: c.id })}
+                      className={`btn btn-sm py-1 px-1 flex-1 text-[11px] ${
+                        (s.textTransform || 'none') === c.id ? 'btn-dark' : 'btn-outline-secondary'
+                      }`}
+                    >
+                      {c.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
           </div>
 
           <div className="grid grid-cols-2 gap-2">
@@ -896,10 +1293,29 @@ export default function PropertiesPanel({
               <input
                 type="number"
                 min={8}
-                max={96}
+                max={140}
                 className="form-control form-control-sm tabular-nums"
-                value={s.fontSize || 13}
-                onChange={(e) => updateStyle({ fontSize: Number(e.target.value) })}
+                value={fontSizeDraft !== null ? fontSizeDraft : String(s.fontSize || 13)}
+                onChange={(e) => {
+                  const raw = e.target.value;
+                  setFontSizeDraft(raw);
+                  if (raw !== '' && !Number.isNaN(Number(raw))) {
+                    const num = Number(raw);
+                    if (num >= 6) updateStyle({ fontSize: Math.min(140, num) });
+                  }
+                }}
+                onBlur={() => {
+                  if (fontSizeDraft !== null) {
+                    const parsed = Number(fontSizeDraft);
+                    updateStyle({
+                      fontSize:
+                        fontSizeDraft === '' || Number.isNaN(parsed)
+                          ? 13
+                          : Math.max(8, Math.min(140, parsed)),
+                    });
+                  }
+                  setFontSizeDraft(null);
+                }}
               />
             </div>
             <div>
@@ -907,11 +1323,30 @@ export default function PropertiesPanel({
               <input
                 type="number"
                 step={0.05}
-                min={1}
-                max={2.6}
+                min={0.8}
+                max={3}
                 className="form-control form-control-sm tabular-nums"
-                value={s.lineHeight ?? 1.5}
-                onChange={(e) => updateStyle({ lineHeight: Number(e.target.value) })}
+                value={lineHeightDraft !== null ? lineHeightDraft : String(s.lineHeight ?? 1.5)}
+                onChange={(e) => {
+                  const raw = e.target.value;
+                  setLineHeightDraft(raw);
+                  if (raw !== '' && !Number.isNaN(Number(raw))) {
+                    const num = Number(raw);
+                    if (num >= 0.8) updateStyle({ lineHeight: Math.min(3, num) });
+                  }
+                }}
+                onBlur={() => {
+                  if (lineHeightDraft !== null) {
+                    const parsed = Number(lineHeightDraft);
+                    updateStyle({
+                      lineHeight:
+                        lineHeightDraft === '' || Number.isNaN(parsed)
+                          ? 1.5
+                          : Math.max(0.8, Math.min(3, parsed)),
+                    });
+                  }
+                  setLineHeightDraft(null);
+                }}
               />
             </div>
             <div>
@@ -919,11 +1354,31 @@ export default function PropertiesPanel({
               <input
                 type="number"
                 step={0.5}
-                min={-2}
-                max={12}
+                min={-4}
+                max={20}
                 className="form-control form-control-sm tabular-nums"
-                value={s.letterSpacing ?? 0}
-                onChange={(e) => updateStyle({ letterSpacing: Number(e.target.value) })}
+                value={
+                  letterSpacingDraft !== null ? letterSpacingDraft : String(s.letterSpacing ?? 0)
+                }
+                onChange={(e) => {
+                  const raw = e.target.value;
+                  setLetterSpacingDraft(raw);
+                  if (raw !== '' && raw !== '-' && !Number.isNaN(Number(raw))) {
+                    updateStyle({ letterSpacing: Math.max(-4, Math.min(20, Number(raw))) });
+                  }
+                }}
+                onBlur={() => {
+                  if (letterSpacingDraft !== null) {
+                    const parsed = Number(letterSpacingDraft);
+                    updateStyle({
+                      letterSpacing:
+                        letterSpacingDraft === '' || Number.isNaN(parsed)
+                          ? 0
+                          : Math.max(-4, Math.min(20, parsed)),
+                    });
+                  }
+                  setLetterSpacingDraft(null);
+                }}
               />
             </div>
             <div>
@@ -931,48 +1386,53 @@ export default function PropertiesPanel({
               <input
                 type="number"
                 min={0}
-                max={40}
+                max={64}
                 className="form-control form-control-sm tabular-nums"
-                value={s.padding ?? 4}
-                onChange={(e) => updateStyle({ padding: Number(e.target.value) })}
+                value={paddingDraft !== null ? paddingDraft : String(s.padding ?? 4)}
+                onChange={(e) => {
+                  const raw = e.target.value;
+                  setPaddingDraft(raw);
+                  if (raw !== '' && !Number.isNaN(Number(raw))) {
+                    updateStyle({ padding: Math.max(0, Math.min(64, Number(raw))) });
+                  }
+                }}
+                onBlur={() => {
+                  if (paddingDraft !== null) {
+                    const parsed = Number(paddingDraft);
+                    updateStyle({
+                      padding:
+                        paddingDraft === '' || Number.isNaN(parsed)
+                          ? 0
+                          : Math.max(0, Math.min(64, parsed)),
+                    });
+                  }
+                  setPaddingDraft(null);
+                }}
               />
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-2">
-            <div>
-              <label className="form-label text-xs text-slate-600 mb-1">Text Color</label>
+          <div>
+            <label className="form-label text-xs text-slate-600 mb-1">Base Text Color</label>
+            <div className="flex items-center gap-2">
               <input
                 type="color"
-                className="form-control form-control-color w-100"
+                className="form-control form-control-color"
                 value={s.color || '#1E293B'}
                 onChange={(e) => updateStyle({ color: e.target.value })}
               />
-            </div>
-            <div>
-              <label className="form-label text-xs text-slate-600 mb-1">Box Fill</label>
-              <div className="flex gap-1">
-                <input
-                  type="color"
-                  className="form-control form-control-color w-100"
-                  value={s.backgroundColor && s.backgroundColor !== 'transparent' ? s.backgroundColor : '#FFFFFF'}
-                  onChange={(e) => updateStyle({ backgroundColor: e.target.value })}
-                />
-                <button
-                  type="button"
-                  onClick={() => updateStyle({ backgroundColor: 'transparent' })}
-                  className="btn btn-sm btn-outline-secondary text-[11px] px-1.5"
-                  title="Clear Box Fill"
-                >
-                  Clear
-                </button>
-              </div>
+              <input
+                type="text"
+                className="form-control form-control-sm font-mono-tabular text-xs"
+                value={s.color || '#1E293B'}
+                onChange={(e) => updateStyle({ color: e.target.value })}
+              />
             </div>
           </div>
 
           <div>
             <label className="form-label text-xs text-slate-600 mb-1">
-              Insert Special Character (click while editing text)
+              Insert Special Character
             </label>
             <div className="flex flex-wrap gap-1">
               {SPECIAL_CHARS.map((ch) => (
@@ -981,7 +1441,7 @@ export default function PropertiesPanel({
                   type="button"
                   onMouseDown={(e) => {
                     e.preventDefault();
-                    execFormat('insertText', ch);
+                    runRichCmd('insertText', ch);
                   }}
                   className="btn btn-sm btn-outline-secondary px-2 py-0.5 text-xs"
                 >
@@ -1193,8 +1653,8 @@ export default function PropertiesPanel({
         </div>
       )}
 
-      {/* Shape Geometry, Fill & Background (Shapes, Images, Logo-Cards, Stat Cards) */}
-      {(isShapeLike || isImageLike || isStatCards) && (
+      {/* Shape Geometry, Fill & Background (Shapes, Images, Logo-Cards, Stat Cards, Text Boxes) */}
+      {(isShapeLike || isImageLike || isStatCards || isTextLike) && (
         <div className="space-y-3 pt-2 border-t border-slate-200">
           {isShapeLike && (
             <div>
@@ -1229,7 +1689,9 @@ export default function PropertiesPanel({
 
           <div>
             <label className="form-label text-xs font-semibold text-slate-700 mb-1">
-              {isImageLike
+              {isTextLike
+                ? 'Text Box Background'
+                : isImageLike
                 ? 'Graphic Background'
                 : isStatCards
                 ? 'Ribbon Background'

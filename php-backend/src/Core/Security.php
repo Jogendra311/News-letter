@@ -76,7 +76,7 @@ final class Security
         $clean = preg_replace('#<(script|iframe|object|embed|style|link|meta)[^>]*/?>#is', '', $clean) ?? '';
         $clean = preg_replace('/\son\w+\s*=\s*("[^"]*"|\'[^\']*\'|[^\s>]+)/i', '', $clean) ?? '';
         $clean = preg_replace('/(href|src)\s*=\s*("|\')\s*(javascript|vbscript|data:text\/html):[^"\']*\2/i', '$1="#"', $clean) ?? '';
-        return strip_tags($clean, '<p><br><b><strong><i><em><u><ul><ol><li><a><span><h1><h2><h3><h4><div>');
+        return strip_tags($clean, '<p><br><b><strong><i><em><u><s><strike><del><mark><font><ul><ol><li><a><span><h1><h2><h3><h4><div>');
     }
 
     public static function escapeHtml(string $value): string

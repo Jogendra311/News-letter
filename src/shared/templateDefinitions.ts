@@ -29,6 +29,8 @@ export interface ElementStyle {
   backdropGradientAngle?: number;
   objectFit?: 'contain' | 'cover' | 'fill';
   textAlign?: 'left' | 'center' | 'right' | 'justify';
+  verticalAlign?: 'top' | 'middle' | 'bottom';
+  textTransform?: 'none' | 'uppercase' | 'lowercase' | 'capitalize';
   lineHeight?: number;
   letterSpacing?: number;
   padding?: number;
