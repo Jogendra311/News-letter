@@ -28,13 +28,24 @@ import {
   Copy,
   Shapes,
   Printer,
+  Search,
+  Group,
+  Ungroup,
+  ClipboardCopy,
+  ClipboardPaste,
+  ChevronDown,
+  ChevronRight,
+  Layers,
 } from 'lucide-react';
 import {
   loadDocumentForEdit,
   saveEditorDocument,
   setActivePageIndex,
   setSelectedElementId,
+  setSelectedElementIds,
+  selectElementOrGroup,
   setZoom,
+  captureUndoSnapshot,
   updateDocumentMeta,
   updatePageConfiguration,
   updatePageProperties,
@@ -43,11 +54,20 @@ import {
   duplicatePage,
   addElement,
   updateElement,
+  moveElements,
+  updateElementsBatch,
+  groupSelectedElements,
+  ungroupSelectedElements,
+  renameGroup,
   applySharedDesignToAllPages,
   deleteElement,
+  deleteSelectedElements,
   alignElement,
+  alignElements,
   reorderElement,
+  reorderElements,
   duplicateElement,
+  duplicateElements,
   copySelectedElement,
   pasteElement,
   undoEdit,
@@ -59,13 +79,23 @@ import { fetchTemplates } from '../store/templatesSlice';
 import { fetchAssets, uploadAsset } from '../store/assetsSlice';
 import { documentsApi, resolveAssetUrl, templatesApi } from '../api/client';
 import { getPageDimensions } from '../components/renderer/DocumentPageRenderer';
+import { BrandVector } from '../components/renderer/BrandVectors';
 import { ShapeToolIcon } from '../components/renderer/ShapeVisual';
 import { ALL_SHAPE_ITEMS, SHAPE_CATEGORIES, createShapeElement } from '../shared/shapeCatalog';
+import { isFontAsset } from '../shared/fontCatalog';
 import EditableCanvasElement from '../components/editor/EditableCanvasElement';
 import PropertiesPanel from '../components/editor/PropertiesPanel';
 import SwitchTemplateModal from '../components/editor/SwitchTemplateModal';
 import PreviewAndExportModal from '../components/editor/PreviewAndExportModal';
 import VersionHistoryModal from '../components/editor/VersionHistoryModal';
+
+const BUILTIN_EMBLEMS = [
+  { src: 'svg:nic-logo-dark', label: 'NIC (Dark)', darkBg: false, w: 170, h: 46 },
+  { src: 'svg:nic-logo', label: 'NIC (White)', darkBg: true, w: 170, h: 46 },
+  { src: 'svg:digital-india', label: 'Digital India', darkBg: true, w: 160, h: 46 },
+  { src: 'svg:prayas-logo', label: 'PRAYAS', darkBg: false, w: 150, h: 60 },
+  { src: 'svg:vias-logo', label: 'ViAS', darkBg: false, w: 150, h: 62 },
+];
 
 export default function EditorPage() {
   const { id } = useParams();
@@ -76,6 +106,8 @@ export default function EditorPage() {
     doc,
     activePageIndex,
     selectedElementId,
+    selectedElementIds = [],
+    clipboardElements = [],
     zoom,
     loading,
     error,
@@ -102,18 +134,22 @@ export default function EditorPage() {
   const [showGrid, setShowGrid] = useState(false);
   const [snapGuides, setSnapGuides] = useState([]);
   const [drawBox, setDrawBox] = useState(null);
+  const [marqueeBox, setMarqueeBox] = useState(null);
+  const [collapsedGroups, setCollapsedGroups] = useState({});
   const [showAllShapesMenu, setShowAllShapesMenu] = useState(false);
+  const [shapeSearch, setShapeSearch] = useState('');
+  const [assetSearch, setAssetSearch] = useState('');
   const [editingTextId, setEditingTextId] = useState(null);
   const canvasSheetRef = useRef(null);
   const activeRichRef = useRef({ id: null, execCommand: null, finishEdit: null });
   const pendingRichCmdRef = useRef(null);
 
   useEffect(() => {
-    if (editingTextId && selectedElementId !== editingTextId) {
+    if (editingTextId && (selectedElementIds.length !== 1 || selectedElementId !== editingTextId)) {
       activeRichRef.current?.finishEdit?.();
       setEditingTextId(null);
     }
-  }, [selectedElementId, editingTextId]);
+  }, [selectedElementId, selectedElementIds.length, editingTextId]);
 
   useEffect(() => {
     if (id) {
@@ -133,9 +169,13 @@ export default function EditorPage() {
   }, [doc, isDirty, saveStatus, autosaveMs, dispatch]);
 
   const activePageForKeys = doc?.editableContent?.pages?.[activePageIndex] || doc?.editableContent?.pages?.[0];
-  const selectedElForKeys = activePageForKeys?.elements?.find((el) => el.id === selectedElementId) || null;
+  const selectedIdsForKeys =
+    selectedElementIds.length > 0 ? selectedElementIds : selectedElementId ? [selectedElementId] : [];
+  const selectedIdSetForKeys = new Set(selectedIdsForKeys);
+  const selectedElsForKeys =
+    activePageForKeys?.elements?.filter((el) => selectedIdSetForKeys.has(el.id)) || [];
 
-  // Keyboard shortcuts (Select, Shape tools, Nudge, Layer order, Undo/Redo, Duplicate, Copy/Paste)
+  // Keyboard shortcuts (Select, Shape tools, Group/Ungroup, Nudge, Layer order, Undo/Redo, Duplicate/Clone, Copy/Paste)
   useEffect(() => {
     const onKeyDown = (e) => {
       const target = e.target;
@@ -201,37 +241,57 @@ export default function EditorPage() {
       ) {
         e.preventDefault();
         dispatch(redoEdit());
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'g' && !e.shiftKey) {
+        if (selectedElsForKeys.length >= 2) {
+          e.preventDefault();
+          dispatch(groupSelectedElements());
+        }
+      } else if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'g') {
+        if (selectedElsForKeys.some((el) => el.groupId)) {
+          e.preventDefault();
+          dispatch(ungroupSelectedElements());
+        }
       } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'c') {
-        e.preventDefault();
-        dispatch(copySelectedElement());
+        if (selectedElsForKeys.length > 0) {
+          e.preventDefault();
+          dispatch(copySelectedElement());
+          setToastMsg(
+            selectedElsForKeys.length > 1
+              ? `Copied ${selectedElsForKeys.length} elements (Ctrl+V to paste/clone).`
+              : 'Copied element (Ctrl+V to paste).'
+          );
+        }
       } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'v') {
         e.preventDefault();
         dispatch(pasteElement());
-      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'd' && selectedElementId) {
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'd' && selectedElsForKeys.length > 0) {
         e.preventDefault();
-        dispatch(duplicateElement(selectedElementId));
-      } else if ((e.ctrlKey || e.metaKey) && e.key === ']' && selectedElementId) {
+        dispatch(duplicateElements());
+      } else if ((e.ctrlKey || e.metaKey) && e.key === ']' && selectedElsForKeys.length > 0) {
         e.preventDefault();
-        dispatch(reorderElement({ id: selectedElementId, direction: 'forward' }));
-      } else if ((e.ctrlKey || e.metaKey) && e.key === '[' && selectedElementId) {
+        dispatch(reorderElements({ direction: 'forward' }));
+      } else if ((e.ctrlKey || e.metaKey) && e.key === '[' && selectedElsForKeys.length > 0) {
         e.preventDefault();
-        dispatch(reorderElement({ id: selectedElementId, direction: 'backward' }));
-      } else if ((e.key === 'Delete' || e.key === 'Backspace') && selectedElementId && !selectedElForKeys?.locked) {
-        e.preventDefault();
-        dispatch(deleteElement(selectedElementId));
+        dispatch(reorderElements({ direction: 'backward' }));
+      } else if ((e.key === 'Delete' || e.key === 'Backspace') && selectedElsForKeys.length > 0) {
+        const hasUnlocked = selectedElsForKeys.some((el) => !el.locked);
+        if (hasUnlocked) {
+          e.preventDefault();
+          dispatch(deleteSelectedElements());
+        }
       } else if (
-        selectedElForKeys &&
-        !selectedElForKeys.locked &&
+        selectedElsForKeys.length > 0 &&
         ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)
       ) {
+        const movable = selectedElsForKeys.filter((el) => !el.locked);
+        if (movable.length === 0) return;
         e.preventDefault();
         const step = e.shiftKey ? 10 : 1;
         const dx = e.key === 'ArrowRight' ? step : e.key === 'ArrowLeft' ? -step : 0;
         const dy = e.key === 'ArrowDown' ? step : e.key === 'ArrowUp' ? -step : 0;
         dispatch(
-          updateElement({
-            id: selectedElForKeys.id,
-            patch: { x: selectedElForKeys.x + dx, y: selectedElForKeys.y + dy },
+          moveElements({
+            moves: movable.map((el) => ({ id: el.id, x: el.x + dx, y: el.y + dy })),
             recordHistory: true,
           })
         );
@@ -240,7 +300,7 @@ export default function EditorPage() {
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [dispatch, selectedElementId, selectedElForKeys]);
+  }, [dispatch, selectedElsForKeys]);
 
   if (loading) {
     return (
@@ -265,8 +325,12 @@ export default function EditorPage() {
 
   const pages = doc.editableContent?.pages || [];
   const activePage = pages[activePageIndex] || pages[0];
-  const selectedElement =
-    activePage?.elements?.find((el) => el.id === selectedElementId) || null;
+  const effectiveSelectedIds =
+    selectedElementIds.length > 0 ? selectedElementIds : selectedElementId ? [selectedElementId] : [];
+  const effectiveSelectedIdSet = new Set(effectiveSelectedIds);
+  const selectedElements =
+    activePage?.elements?.filter((el) => effectiveSelectedIdSet.has(el.id)) || [];
+  const selectedElement = selectedElements.length === 1 ? selectedElements[0] : null;
   const pageDims = getPageDimensions(doc.pageConfiguration);
   const gridSnap = doc.layoutStructure?.gridSnapPx || 4;
 
@@ -363,15 +427,15 @@ export default function EditorPage() {
     );
   };
 
-  const insertImageAsset = (src, alt = 'Inserted Asset') => {
+  const insertImageAsset = (src, alt = 'Inserted Asset', dims = {}) => {
     dispatch(
       addElement({
         type: 'image',
-        semanticRole: 'image',
+        semanticRole: dims.semanticRole || 'image',
         x: 100,
         y: 160,
-        w: 160,
-        h: 90,
+        w: dims.w || 160,
+        h: dims.h || 90,
         zIndex: (activePage?.elements?.length || 1) + 6,
         src,
         alt,
@@ -381,21 +445,127 @@ export default function EditorPage() {
   };
 
   const handleQuickUploadToCanvas = async (e) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const uploaded = await dispatch(uploadAsset({ file, category: 'photo' })).unwrap();
-    insertImageAsset(uploaded.dataUrl || uploaded.url, uploaded.originalName);
+    const files = Array.from(e.target.files || []);
+    if (files.length === 0) return;
+    for (const file of files) {
+      const uploaded = await dispatch(uploadAsset({ file, category: 'photo' })).unwrap();
+      insertImageAsset(uploaded.dataUrl || uploaded.url, uploaded.originalName);
+    }
     e.target.value = '';
+  };
+
+  const imageAssets = (assets || []).filter((a) => !isFontAsset(a));
+  const shapeQuery = shapeSearch.trim().toLowerCase();
+  const filteredShapeCategories = shapeQuery
+    ? SHAPE_CATEGORIES.map((cat) => ({
+        ...cat,
+        items: cat.items.filter(
+          (item) =>
+            item.label.toLowerCase().includes(shapeQuery) ||
+            item.kind.toLowerCase().includes(shapeQuery) ||
+            cat.label.toLowerCase().includes(shapeQuery)
+        ),
+      })).filter((cat) => cat.items.length > 0)
+    : SHAPE_CATEGORIES;
+
+  const assetQuery = assetSearch.trim().toLowerCase();
+  const filteredImageAssets = assetQuery
+    ? imageAssets.filter((a) =>
+        `${a.originalName || ''} ${a.assetCategory || ''}`.toLowerCase().includes(assetQuery)
+      )
+    : imageAssets;
+  const filteredEmblems = assetQuery
+    ? BUILTIN_EMBLEMS.filter((em) => em.label.toLowerCase().includes(assetQuery))
+    : BUILTIN_EMBLEMS;
+
+  const handleScaleSelection = ({ dx = 0, dy = 0, scaleX = 1, scaleY = 1, originX = 0, originY = 0 }) => {
+    const movable = selectedElements.filter((el) => !el.locked);
+    if (movable.length === 0) return;
+    const textScale = Math.sqrt(scaleX * scaleY);
+    const moves = movable.map((el) => {
+      const next = {
+        id: el.id,
+        x: Math.round(originX + (el.x - originX) * scaleX + dx),
+        y: Math.round(originY + (el.y - originY) * scaleY + dy),
+      };
+      if (scaleX !== 1) next.w = Math.max(12, Math.round(el.w * scaleX));
+      if (scaleY !== 1) {
+        const minH = el.type === 'divider' || el.shapeKind === 'line' ? 2 : 12;
+        next.h = Math.max(minH, Math.round(el.h * scaleY));
+      }
+      if ((scaleX !== 1 || scaleY !== 1) && (el.type === 'text' || el.type === 'header' || el.type === 'footer')) {
+        const curSize = el.style?.fontSize || 13;
+        next.style = { fontSize: Math.max(8, Math.min(140, Math.round(curSize * textScale))) };
+      }
+      return next;
+    });
+    dispatch(moveElements({ moves, recordHistory: true }));
   };
 
   const handleCanvasPointerDown = (e) => {
     setShowAllShapesMenu(false);
+    if (!canvasSheetRef.current) return;
+
     if (activeTool.mode === 'select') {
-      dispatch(setSelectedElementId(null));
+      e.stopPropagation();
+      const rect = canvasSheetRef.current.getBoundingClientRect();
+      const startX = (e.clientX - rect.left) / zoom;
+      const startY = (e.clientY - rect.top) / zoom;
+      const keepAdditive = e.shiftKey;
+      let latestBox = { x: startX, y: startY, w: 0, h: 0 };
+
+      const handleMove = (mv) => {
+        const currX = (mv.clientX - rect.left) / zoom;
+        const currY = (mv.clientY - rect.top) / zoom;
+        latestBox = {
+          x: Math.min(startX, currX),
+          y: Math.min(startY, currY),
+          w: Math.abs(currX - startX),
+          h: Math.abs(currY - startY),
+        };
+        if (latestBox.w > 4 || latestBox.h > 4) {
+          setMarqueeBox(latestBox);
+        }
+      };
+
+      const handleUp = () => {
+        window.removeEventListener('pointermove', handleMove);
+        window.removeEventListener('pointerup', handleUp);
+        setMarqueeBox(null);
+
+        if (latestBox.w > 4 || latestBox.h > 4) {
+          const allEls = activePage?.elements || [];
+          const matchedIds = new Set(keepAdditive ? effectiveSelectedIds : []);
+          const matchedGroups = new Set();
+
+          for (const el of allEls) {
+            if (el.hidden) continue;
+            const intersects =
+              el.x < latestBox.x + latestBox.w &&
+              el.x + el.w > latestBox.x &&
+              el.y < latestBox.y + latestBox.h &&
+              el.y + el.h > latestBox.y;
+            if (intersects) {
+              matchedIds.add(el.id);
+              if (el.groupId) matchedGroups.add(el.groupId);
+            }
+          }
+          if (matchedGroups.size > 0) {
+            allEls.forEach((el) => {
+              if (el.groupId && matchedGroups.has(el.groupId)) matchedIds.add(el.id);
+            });
+          }
+          dispatch(setSelectedElementIds(Array.from(matchedIds)));
+        } else if (!keepAdditive) {
+          dispatch(setSelectedElementIds([]));
+        }
+      };
+
+      window.addEventListener('pointermove', handleMove);
+      window.addEventListener('pointerup', handleUp);
       return;
     }
 
-    if (!canvasSheetRef.current) return;
     e.stopPropagation();
     const rect = canvasSheetRef.current.getBoundingClientRect();
     const snapVal = (v) => (snapEnabled ? Math.round(v / gridSnap) * gridSnap : Math.round(v));
@@ -793,13 +963,86 @@ export default function EditorPage() {
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5 flex-wrap">
           {activeTool.mode !== 'select' && (
             <span className="text-xs font-medium text-[#5B3B8C] bg-[#F3EFFA] px-2.5 py-1 rounded">
               {activeTool.mode === 'text'
                 ? 'Drag on page to place Text Box (Esc to cancel)'
                 : `Drag on page to draw ${activeTool.shapeMeta?.label} · Hold Shift for 1:1 · Esc to cancel`}
             </span>
+          )}
+
+          {selectedElements.length >= 2 && (
+            <>
+              {!(
+                selectedElements.every((el) => el.groupId && el.groupId === selectedElements[0]?.groupId)
+              ) && (
+                <button
+                  type="button"
+                  onClick={() => dispatch(groupSelectedElements())}
+                  className="btn btn-sm text-white d-flex align-items-center gap-1 px-2 py-1 text-xs"
+                  style={{ backgroundColor: '#5B3B8C', borderColor: '#5B3B8C' }}
+                  title="Group Selected Elements (Ctrl+G)"
+                >
+                  <Group size={13} />
+                  <span>Group</span>
+                </button>
+              )}
+            </>
+          )}
+
+          {selectedElements.some((el) => el.groupId) && (
+            <button
+              type="button"
+              onClick={() => dispatch(ungroupSelectedElements())}
+              className="btn btn-sm btn-outline-secondary bg-white d-flex align-items-center gap-1 px-2 py-1 text-xs"
+              title="Ungroup (Ctrl+Shift+G)"
+            >
+              <Ungroup size={13} />
+              <span>Ungroup</span>
+            </button>
+          )}
+
+          {selectedElements.length > 0 && (
+            <>
+              <button
+                type="button"
+                onClick={() => dispatch(duplicateElements())}
+                className="btn btn-sm btn-outline-secondary bg-white d-flex align-items-center gap-1 px-2 py-1 text-xs"
+                title="Clone / Duplicate Selection (Ctrl+D)"
+              >
+                <Copy size={13} />
+                <span>Clone</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  dispatch(copySelectedElement());
+                  setToastMsg(
+                    selectedElements.length > 1
+                      ? `Copied ${selectedElements.length} elements (Ctrl+V to paste/clone).`
+                      : 'Copied element (Ctrl+V to paste).'
+                  );
+                }}
+                className="btn btn-sm btn-outline-secondary bg-white d-flex align-items-center gap-1 px-2 py-1 text-xs"
+                title="Copy Selection (Ctrl+C)"
+              >
+                <ClipboardCopy size={13} />
+                <span>Copy</span>
+              </button>
+            </>
+          )}
+
+          {clipboardElements.length > 0 && (
+            <button
+              type="button"
+              onClick={() => dispatch(pasteElement())}
+              className="btn btn-sm btn-outline-secondary bg-white d-flex align-items-center gap-1 px-2 py-1 text-xs"
+              title="Paste / Clone Copied Items (Ctrl+V)"
+            >
+              <ClipboardPaste size={13} />
+              <span>Paste</span>
+            </button>
           )}
 
           <button
@@ -859,7 +1102,7 @@ export default function EditorPage() {
         {/* Left Insert, Shapes Library & Layers Rail */}
         <aside className="w-64 bg-white border-r border-slate-200 flex flex-col overflow-y-auto shrink-0">
           {/* Pages */}
-          <div className="p-3 border-b border-slate-200 space-y-2">
+          <div className="p-3 border-b border-slate-200 space-y-2 shrink-0">
             <div className="flex items-center justify-between">
               <span className="text-xs font-bold text-slate-700">Document Pages ({pages.length})</span>
               <div className="flex gap-1">
@@ -882,7 +1125,7 @@ export default function EditorPage() {
               </div>
             </div>
 
-            <div className="space-y-1">
+            <div className="space-y-1 max-h-32 overflow-y-auto pr-0.5">
               {pages.map((p, idx) => (
                 <div
                   key={p.id || idx}
@@ -928,7 +1171,7 @@ export default function EditorPage() {
           </div>
 
           {/* Content Blocks */}
-          <div className="p-3 border-b border-slate-200 space-y-2">
+          <div className="p-3 border-b border-slate-200 space-y-2 shrink-0">
             <div className="text-xs font-bold text-slate-700">Insert Blocks</div>
             <div className="grid grid-cols-2 gap-1.5">
               <button
@@ -967,121 +1210,435 @@ export default function EditorPage() {
           </div>
 
           {/* Complete Shapes & Newsletter Graphics Palette */}
-          <div className="p-3 border-b border-slate-200 space-y-2.5">
+          <div className="p-3 border-b border-slate-200 space-y-2 shrink-0">
             <div className="flex items-center justify-between">
-              <span className="text-xs font-bold text-slate-700">Shapes &amp; Graphics</span>
+              <span className="text-xs font-bold text-slate-700">
+                Shapes &amp; Graphics ({ALL_SHAPE_ITEMS.length})
+              </span>
               <span className="text-[10px] text-slate-400">Click to insert</span>
             </div>
-            <div className="space-y-2.5">
-              {SHAPE_CATEGORIES.map((cat) => (
-                <div key={cat.id}>
-                  <div className="text-[10px] font-semibold text-slate-500 mb-1">{cat.label}</div>
-                  <div className="grid grid-cols-3 gap-1">
-                    {cat.items.map((item) => (
-                      <button
-                        key={item.kind}
-                        type="button"
-                        onClick={() => insertShapeImmediate(item)}
-                        title={`Insert ${item.label}`}
-                        className="btn btn-sm btn-outline-secondary d-flex flex-column align-items-center justify-content-center gap-1 py-1.5 px-1 text-[10px] bg-slate-50 hover:bg-[#F3EFFA] hover:border-[#5B3B8C]"
-                      >
-                        <ShapeToolIcon kind={item.kind} />
-                        <span className="truncate w-100 text-center">{item.label}</span>
-                      </button>
-                    ))}
+            <div className="relative">
+              <Search
+                size={11}
+                className="position-absolute text-slate-400"
+                style={{ left: '8px', top: '50%', transform: 'translateY(-50%)', pointerEvents: 'none' }}
+              />
+              <input
+                type="text"
+                value={shapeSearch}
+                onChange={(e) => setShapeSearch(e.target.value)}
+                placeholder="Filter shapes & graphics..."
+                className="form-control form-control-sm text-[11px]"
+                style={{ paddingLeft: '24px' }}
+              />
+            </div>
+            <div className="space-y-2.5 max-h-56 overflow-y-auto pr-1">
+              {filteredShapeCategories.length === 0 ? (
+                <div className="text-[11px] text-slate-400 text-center py-3">No matching shapes</div>
+              ) : (
+                filteredShapeCategories.map((cat) => (
+                  <div key={cat.id}>
+                    <div className="text-[10px] font-semibold text-slate-500 mb-1">{cat.label}</div>
+                    <div className="grid grid-cols-3 gap-1">
+                      {cat.items.map((item) => (
+                        <button
+                          key={item.kind}
+                          type="button"
+                          onClick={() => insertShapeImmediate(item)}
+                          title={`Insert ${item.label}`}
+                          className="btn btn-sm btn-outline-secondary d-flex flex-column align-items-center justify-content-center gap-1 py-1.5 px-1 text-[10px] bg-slate-50 hover:bg-[#F3EFFA] hover:border-[#5B3B8C]"
+                        >
+                          <ShapeToolIcon kind={item.kind} />
+                          <span className="truncate w-100 text-center">{item.label}</span>
+                        </button>
+                      ))}
+                    </div>
                   </div>
-                </div>
-              ))}
+                ))
+              )}
             </div>
           </div>
 
           {/* Assets & Signatures Quick Insert */}
-          <div className="p-3 border-b border-slate-200 space-y-2">
+          <div className="p-3 border-b border-slate-200 space-y-2 shrink-0">
             <div className="flex items-center justify-between">
-              <span className="text-xs font-bold text-slate-700">Logos, Seals &amp; Assets</span>
+              <span className="text-xs font-bold text-slate-700">
+                Logos, Seals &amp; Assets ({imageAssets.length + BUILTIN_EMBLEMS.length})
+              </span>
               <label className="text-[11px] text-[#5B3B8C] font-semibold cursor-pointer d-inline-flex align-items-center gap-0.5 mb-0">
                 <Upload size={11} />
                 <span>Upload</span>
                 <input
                   type="file"
+                  multiple
                   accept="image/png,image/jpeg,image/webp,image/svg+xml"
                   className="d-none"
                   onChange={handleQuickUploadToCanvas}
                 />
               </label>
             </div>
-            <div className="grid grid-cols-3 gap-1.5">
-              {assets.slice(0, 9).map((a) => (
-                <button
-                  key={a.id}
-                  type="button"
-                  onClick={() => insertImageAsset(a.dataUrl || a.url, a.originalName)}
-                  className="p-1 bg-slate-50 border border-slate-200 rounded hover:border-[#5B3B8C] h-12 flex items-center justify-center"
-                  title={`Insert ${a.originalName}`}
-                >
-                  <img
-                    src={a.dataUrl || resolveAssetUrl(a.url)}
-                    alt={a.originalName}
-                    className="max-h-full max-w-full object-contain"
-                  />
-                </button>
-              ))}
+            <div className="relative">
+              <Search
+                size={11}
+                className="position-absolute text-slate-400"
+                style={{ left: '8px', top: '50%', transform: 'translateY(-50%)', pointerEvents: 'none' }}
+              />
+              <input
+                type="text"
+                value={assetSearch}
+                onChange={(e) => setAssetSearch(e.target.value)}
+                placeholder="Filter logos, seals, assets..."
+                className="form-control form-control-sm text-[11px]"
+                style={{ paddingLeft: '24px' }}
+              />
+            </div>
+            <div className="space-y-2.5 max-h-56 overflow-y-auto pr-1">
+              {filteredImageAssets.length > 0 && (
+                <div>
+                  <div className="text-[10px] font-semibold text-slate-500 mb-1">
+                    Uploaded Assets ({filteredImageAssets.length})
+                  </div>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {filteredImageAssets.map((a) => (
+                      <button
+                        key={a.id}
+                        type="button"
+                        onClick={() => insertImageAsset(a.dataUrl || a.url, a.originalName)}
+                        className="p-1 bg-slate-50 border border-slate-200 rounded hover:border-[#5B3B8C] hover:bg-[#F3EFFA] flex flex-col items-center justify-between h-16"
+                        title={`Insert ${a.originalName}`}
+                      >
+                        <div className="flex-1 w-full flex items-center justify-center overflow-hidden">
+                          <img
+                            src={a.dataUrl || resolveAssetUrl(a.url)}
+                            alt={a.originalName}
+                            className="max-h-full max-w-full object-contain"
+                          />
+                        </div>
+                        <span className="text-[9px] text-slate-500 truncate w-full text-center leading-tight">
+                          {a.originalName}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {filteredEmblems.length > 0 && (
+                <div>
+                  <div className="text-[10px] font-semibold text-slate-500 mb-1">
+                    Built-in Logos &amp; Emblems ({filteredEmblems.length})
+                  </div>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {filteredEmblems.map((em) => (
+                      <button
+                        key={em.src}
+                        type="button"
+                        onClick={() =>
+                          insertImageAsset(em.src, em.label, {
+                            semanticRole: 'logo',
+                            w: em.w,
+                            h: em.h,
+                          })
+                        }
+                        className="p-1 bg-slate-50 border border-slate-200 rounded hover:border-[#5B3B8C] hover:bg-[#F3EFFA] flex flex-col items-center justify-between h-16"
+                        title={`Insert ${em.label}`}
+                      >
+                        <div
+                          className={`flex-1 w-full rounded flex items-center justify-center p-1 overflow-hidden ${
+                            em.darkBg ? 'bg-slate-800' : 'bg-white'
+                          }`}
+                        >
+                          <BrandVector kind={em.src} />
+                        </div>
+                        <span className="text-[9px] text-slate-500 truncate w-full text-center leading-tight">
+                          {em.label}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {filteredImageAssets.length === 0 && filteredEmblems.length === 0 && (
+                <div className="text-[11px] text-slate-400 text-center py-3">
+                  No matching logos or assets
+                </div>
+              )}
             </div>
           </div>
 
-          {/* Interactive Layers Panel */}
-          <div className="p-3 space-y-1.5">
-            <div className="text-xs font-bold text-slate-700">
-              Layers ({activePage?.elements?.length || 0})
-            </div>
-            <div className="space-y-1 max-h-56 overflow-y-auto">
-              {[...(activePage?.elements || [])]
-                .sort((a, b) => (b.zIndex || 1) - (a.zIndex || 1))
-                .map((el) => (
-                  <div
-                    key={el.id}
-                    className={`flex items-center justify-between gap-1 px-2 py-1 rounded text-[11px] cursor-pointer ${
-                      el.id === selectedElementId
-                        ? 'bg-[#5B3B8C] text-white'
-                        : 'bg-slate-50 text-slate-700 hover:bg-slate-100'
-                    }`}
-                    onClick={() => dispatch(setSelectedElementId(el.id))}
+          {/* Interactive Layers Panel (with Group Folders) */}
+          <div className="p-3 space-y-1.5 shrink-0">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-bold text-slate-700">
+                Layers ({activePage?.elements?.length || 0})
+              </span>
+              {selectedElements.length >= 2 &&
+                !selectedElements.every(
+                  (el) => el.groupId && el.groupId === selectedElements[0]?.groupId
+                ) && (
+                  <button
+                    type="button"
+                    onClick={() => dispatch(groupSelectedElements())}
+                    className="btn btn-sm py-0 px-1.5 text-[10px] text-white"
+                    style={{ backgroundColor: '#5B3B8C', borderColor: '#5B3B8C' }}
+                    title="Group selected layers (Ctrl+G)"
                   >
-                    <span className={`truncate ${el.hidden ? 'opacity-50 line-through' : ''}`}>
-                      {el.type === 'shape' || el.type === 'divider'
-                        ? `shape · ${el.shapeKind || 'rect'}`
-                        : `${el.type} · ${el.semanticRole || el.id}`}
-                    </span>
-                    <div className="flex items-center gap-0.5 shrink-0">
-                      <button
-                        type="button"
-                        title={el.hidden ? 'Show' : 'Hide'}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          dispatch(updateElement({ id: el.id, patch: { hidden: !el.hidden }, recordHistory: true }));
-                        }}
-                        className={`bg-transparent border-0 p-0.5 ${
-                          el.id === selectedElementId ? 'text-white' : 'text-slate-400 hover:text-slate-700'
-                        }`}
-                      >
-                        {el.hidden ? <EyeOff size={11} /> : <Eye size={11} />}
-                      </button>
-                      <button
-                        type="button"
-                        title={el.locked ? 'Unlock' : 'Lock'}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          dispatch(updateElement({ id: el.id, patch: { locked: !el.locked }, recordHistory: true }));
-                        }}
-                        className={`bg-transparent border-0 p-0.5 ${
-                          el.id === selectedElementId ? 'text-white' : 'text-slate-400 hover:text-slate-700'
-                        }`}
-                      >
-                        {el.locked ? <Lock size={11} /> : <Unlock size={11} />}
-                      </button>
+                    Group
+                  </button>
+                )}
+            </div>
+            <div className="space-y-1 max-h-60 overflow-y-auto pr-0.5">
+              {(() => {
+                const sorted = [...(activePage?.elements || [])].sort(
+                  (a, b) => (b.zIndex || 1) - (a.zIndex || 1)
+                );
+                const seenGroups = new Set();
+                const entries = [];
+                for (const el of sorted) {
+                  if (el.groupId) {
+                    if (seenGroups.has(el.groupId)) continue;
+                    seenGroups.add(el.groupId);
+                    entries.push({
+                      kind: 'group',
+                      groupId: el.groupId,
+                      groupName: el.groupName || 'Group',
+                      members: sorted.filter((m) => m.groupId === el.groupId),
+                    });
+                  } else {
+                    entries.push({ kind: 'single', el });
+                  }
+                }
+
+                return entries.map((entry) => {
+                  if (entry.kind === 'group') {
+                    const { groupId, groupName, members } = entry;
+                    const isCollapsed = Boolean(collapsedGroups[groupId]);
+                    const allGroupSelected =
+                      members.length > 0 && members.every((m) => effectiveSelectedIdSet.has(m.id));
+                    const allHidden = members.every((m) => m.hidden);
+                    const allLocked = members.every((m) => m.locked);
+                    const memberIds = members.map((m) => m.id);
+
+                    return (
+                      <div key={groupId} className="rounded border border-slate-200 bg-slate-50/70">
+                        <div
+                          className={`flex items-center justify-between gap-1 px-1.5 py-1 rounded text-[11px] cursor-pointer ${
+                            allGroupSelected
+                              ? 'bg-[#5B3B8C] text-white'
+                              : 'text-slate-800 hover:bg-slate-100 font-semibold'
+                          }`}
+                          onClick={(e) =>
+                            dispatch(
+                              selectElementOrGroup({
+                                id: members[0].id,
+                                additive: e.shiftKey,
+                              })
+                            )
+                          }
+                        >
+                          <div className="flex items-center gap-1 min-w-0">
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setCollapsedGroups((prev) => ({
+                                  ...prev,
+                                  [groupId]: !prev[groupId],
+                                }));
+                              }}
+                              className={`bg-transparent border-0 p-0 ${
+                                allGroupSelected ? 'text-white' : 'text-slate-500'
+                              }`}
+                            >
+                              {isCollapsed ? <ChevronRight size={12} /> : <ChevronDown size={12} />}
+                            </button>
+                            <Layers size={11} className="shrink-0" />
+                            <span className={`truncate ${allHidden ? 'opacity-50 line-through' : ''}`}>
+                              {groupName} ({members.length})
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-0.5 shrink-0">
+                            <button
+                              type="button"
+                              title="Clone Group"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                dispatch(duplicateElements(memberIds));
+                              }}
+                              className={`bg-transparent border-0 p-0.5 ${
+                                allGroupSelected ? 'text-white' : 'text-slate-400 hover:text-[#5B3B8C]'
+                              }`}
+                            >
+                              <Copy size={10} />
+                            </button>
+                            <button
+                              type="button"
+                              title="Ungroup"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                dispatch(ungroupSelectedElements({ groupId }));
+                              }}
+                              className={`bg-transparent border-0 p-0.5 ${
+                                allGroupSelected ? 'text-white' : 'text-slate-400 hover:text-[#5B3B8C]'
+                              }`}
+                            >
+                              <Ungroup size={10} />
+                            </button>
+                            <button
+                              type="button"
+                              title={allHidden ? 'Show Group' : 'Hide Group'}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                dispatch(
+                                  updateElementsBatch({
+                                    ids: memberIds,
+                                    patch: { hidden: !allHidden },
+                                  })
+                                );
+                              }}
+                              className={`bg-transparent border-0 p-0.5 ${
+                                allGroupSelected ? 'text-white' : 'text-slate-400 hover:text-slate-700'
+                              }`}
+                            >
+                              {allHidden ? <EyeOff size={10} /> : <Eye size={10} />}
+                            </button>
+                            <button
+                              type="button"
+                              title={allLocked ? 'Unlock Group' : 'Lock Group'}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                dispatch(
+                                  updateElementsBatch({
+                                    ids: memberIds,
+                                    patch: { locked: !allLocked },
+                                  })
+                                );
+                              }}
+                              className={`bg-transparent border-0 p-0.5 ${
+                                allGroupSelected ? 'text-white' : 'text-slate-400 hover:text-slate-700'
+                              }`}
+                            >
+                              {allLocked ? <Lock size={10} /> : <Unlock size={10} />}
+                            </button>
+                          </div>
+                        </div>
+
+                        {!isCollapsed && (
+                          <div className="pl-3 pr-1 pb-1 pt-0.5 space-y-0.5">
+                            {members.map((m) => {
+                              const isChildSelected = effectiveSelectedIdSet.has(m.id) && !allGroupSelected;
+                              return (
+                                <div
+                                  key={m.id}
+                                  className={`flex items-center justify-between gap-1 px-1.5 py-0.5 rounded text-[10px] cursor-pointer ${
+                                    isChildSelected
+                                      ? 'bg-[#5B3B8C] text-white'
+                                      : 'text-slate-600 hover:bg-slate-200/70'
+                                  }`}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    if (e.shiftKey) {
+                                      dispatch(selectElementOrGroup({ id: m.id, additive: true }));
+                                    } else {
+                                      dispatch(setSelectedElementId(m.id));
+                                    }
+                                  }}
+                                >
+                                  <span className={`truncate ${m.hidden ? 'opacity-50 line-through' : ''}`}>
+                                    {m.type === 'shape' || m.type === 'divider'
+                                      ? `shape · ${m.shapeKind || 'rect'}`
+                                      : m.text
+                                      ? `${m.type} · ${String(m.text).slice(0, 18)}`
+                                      : `${m.type} · ${m.semanticRole || m.id}`}
+                                  </span>
+                                  <div className="flex items-center gap-0.5 shrink-0">
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        dispatch(
+                                          updateElement({
+                                            id: m.id,
+                                            patch: { hidden: !m.hidden },
+                                            recordHistory: true,
+                                          })
+                                        );
+                                      }}
+                                      className={`bg-transparent border-0 p-0.5 ${
+                                        isChildSelected ? 'text-white' : 'text-slate-400'
+                                      }`}
+                                    >
+                                      {m.hidden ? <EyeOff size={10} /> : <Eye size={10} />}
+                                    </button>
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  }
+
+                  const el = entry.el;
+                  const isRowSelected = effectiveSelectedIdSet.has(el.id);
+                  return (
+                    <div
+                      key={el.id}
+                      className={`flex items-center justify-between gap-1 px-2 py-1 rounded text-[11px] cursor-pointer ${
+                        isRowSelected
+                          ? 'bg-[#5B3B8C] text-white'
+                          : 'bg-slate-50 text-slate-700 hover:bg-slate-100'
+                      }`}
+                      onClick={(e) =>
+                        dispatch(
+                          selectElementOrGroup({
+                            id: el.id,
+                            additive: e.shiftKey,
+                          })
+                        )
+                      }
+                    >
+                      <span className={`truncate ${el.hidden ? 'opacity-50 line-through' : ''}`}>
+                        {el.type === 'shape' || el.type === 'divider'
+                          ? `shape · ${el.shapeKind || 'rect'}`
+                          : el.text
+                          ? `${el.type} · ${String(el.text).slice(0, 20)}`
+                          : `${el.type} · ${el.semanticRole || el.id}`}
+                      </span>
+                      <div className="flex items-center gap-0.5 shrink-0">
+                        <button
+                          type="button"
+                          title={el.hidden ? 'Show' : 'Hide'}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            dispatch(updateElement({ id: el.id, patch: { hidden: !el.hidden }, recordHistory: true }));
+                          }}
+                          className={`bg-transparent border-0 p-0.5 ${
+                            isRowSelected ? 'text-white' : 'text-slate-400 hover:text-slate-700'
+                          }`}
+                        >
+                          {el.hidden ? <EyeOff size={11} /> : <Eye size={11} />}
+                        </button>
+                        <button
+                          type="button"
+                          title={el.locked ? 'Unlock' : 'Lock'}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            dispatch(updateElement({ id: el.id, patch: { locked: !el.locked }, recordHistory: true }));
+                          }}
+                          className={`bg-transparent border-0 p-0.5 ${
+                            isRowSelected ? 'text-white' : 'text-slate-400 hover:text-slate-700'
+                          }`}
+                        >
+                          {el.locked ? <Lock size={11} /> : <Unlock size={11} />}
+                        </button>
+                      </div>
                     </div>
-                  </div>
-                ))}
+                  );
+                });
+              })()}
             </div>
           </div>
         </aside>
@@ -1092,7 +1649,7 @@ export default function EditorPage() {
           onPointerDown={() => {
             setShowAllShapesMenu(false);
             if (activeTool.mode === 'select') {
-              dispatch(setSelectedElementId(null));
+              dispatch(setSelectedElementIds([]));
             }
           }}
         >
@@ -1127,18 +1684,32 @@ export default function EditorPage() {
                 <EditableCanvasElement
                   key={el.id}
                   element={el}
-                  isSelected={el.id === selectedElementId}
+                  isSelected={effectiveSelectedIdSet.has(el.id)}
+                  isMultiSelected={selectedElements.length > 1 && effectiveSelectedIdSet.has(el.id)}
                   isEditingTextProp={editingTextId === el.id}
                   zoom={zoom}
                   gridSnap={gridSnap}
                   snapEnabled={snapEnabled}
                   allElements={activePage?.elements || []}
+                  selectedElements={selectedElements}
                   pageDims={pageDims}
                   disabledInteraction={activeTool.mode !== 'select'}
-                  onSelect={(elId) => dispatch(setSelectedElementId(elId))}
+                  onSelect={(elId, opts = {}) =>
+                    dispatch(
+                      selectElementOrGroup({
+                        id: elId,
+                        additive: Boolean(opts?.shiftKey),
+                        isolate: Boolean(opts?.isolate || opts?.altKey),
+                      })
+                    )
+                  }
                   onUpdate={(elId, patch, recordHistory) =>
                     dispatch(updateElement({ id: elId, patch, recordHistory }))
                   }
+                  onMoveElements={(moves, recordHistory) =>
+                    dispatch(moveElements({ moves, recordHistory }))
+                  }
+                  onCaptureSnapshot={() => dispatch(captureUndoSnapshot())}
                   onSnapGuidesChange={setSnapGuides}
                   onEditingTextChange={(elId, active, api) => {
                     if (active) {
@@ -1162,6 +1733,244 @@ export default function EditorPage() {
                   }}
                 />
               ))}
+
+              {/* Multi-Selection / Group Bounding Box + Floating Toolbar */}
+              {selectedElements.length > 1 &&
+                !editingTextId &&
+                (() => {
+                  const minX = Math.min(...selectedElements.map((e) => e.x));
+                  const minY = Math.min(...selectedElements.map((e) => e.y));
+                  const maxX = Math.max(...selectedElements.map((e) => e.x + e.w));
+                  const maxY = Math.max(...selectedElements.map((e) => e.y + e.h));
+                  const boxW = Math.max(12, maxX - minX);
+                  const boxH = Math.max(12, maxY - minY);
+                  const distinctGroupIds = Array.from(
+                    new Set(selectedElements.map((e) => e.groupId).filter(Boolean))
+                  );
+                  const allInOneGroup =
+                    distinctGroupIds.length === 1 &&
+                    selectedElements.every((e) => e.groupId === distinctGroupIds[0]);
+                  const hasAnyGroup = distinctGroupIds.length > 0;
+                  const allLocked = selectedElements.every((e) => e.locked);
+                  const barOnBottom = minY < 42;
+
+                  const startGroupResize = (e, dir) => {
+                    e.stopPropagation();
+                    e.preventDefault();
+                    const movable = selectedElements.filter((item) => !item.locked);
+                    if (movable.length === 0) return;
+
+                    const startX = e.clientX;
+                    const startY = e.clientY;
+                    const origEls = movable.map((item) => ({
+                      id: item.id,
+                      x: item.x,
+                      y: item.y,
+                      w: item.w,
+                      h: item.h,
+                      type: item.type,
+                      shapeKind: item.shapeKind,
+                      fontSize: item.style?.fontSize,
+                    }));
+                    let snapshotCaptured = false;
+
+                    const handleMove = (mv) => {
+                      const dx = (mv.clientX - startX) / zoom;
+                      const dy = (mv.clientY - startY) / zoom;
+                      if (!snapshotCaptured && (Math.abs(dx) > 1.5 || Math.abs(dy) > 1.5)) {
+                        snapshotCaptured = true;
+                        dispatch(captureUndoSnapshot());
+                      }
+                      if (!snapshotCaptured) return;
+
+                      let nextX = minX;
+                      let nextY = minY;
+                      let nextW = boxW;
+                      let nextH = boxH;
+
+                      if (dir.includes('e')) nextW = Math.max(20, boxW + dx);
+                      if (dir.includes('s')) nextH = Math.max(16, boxH + dy);
+                      if (dir.includes('w')) {
+                        nextW = Math.max(20, boxW - dx);
+                        nextX = minX + (boxW - nextW);
+                      }
+                      if (dir.includes('n')) {
+                        nextH = Math.max(16, boxH - dy);
+                        nextY = minY + (boxH - nextH);
+                      }
+                      if (mv.shiftKey && boxH > 0) {
+                        const aspect = boxW / boxH;
+                        nextH = Math.max(16, nextW / aspect);
+                        if (dir.includes('n')) nextY = minY + (boxH - nextH);
+                      }
+
+                      const sx = boxW > 0 ? nextW / boxW : 1;
+                      const sy = boxH > 0 ? nextH / boxH : 1;
+                      const textScale = Math.sqrt(sx * sy);
+
+                      const moves = origEls.map((item) => {
+                        const isLine = item.type === 'divider' || item.shapeKind === 'line';
+                        const m = {
+                          id: item.id,
+                          x: Math.round(nextX + (item.x - minX) * sx),
+                          y: Math.round(nextY + (item.y - minY) * sy),
+                          w: Math.max(12, Math.round(item.w * sx)),
+                          h: Math.max(isLine ? 2 : 12, Math.round(item.h * sy)),
+                        };
+                        if (
+                          item.type === 'text' ||
+                          item.type === 'header' ||
+                          item.type === 'footer'
+                        ) {
+                          const baseFont = item.fontSize || 13;
+                          m.style = {
+                            fontSize: Math.max(8, Math.min(140, Math.round(baseFont * textScale))),
+                          };
+                        }
+                        return m;
+                      });
+                      dispatch(moveElements({ moves, recordHistory: false }));
+                    };
+
+                    const handleUp = () => {
+                      window.removeEventListener('pointermove', handleMove);
+                      window.removeEventListener('pointerup', handleUp);
+                    };
+
+                    window.addEventListener('pointermove', handleMove);
+                    window.addEventListener('pointerup', handleUp);
+                  };
+
+                  const groupHandles = [
+                    { dir: 'nw', style: { top: -5, left: -5, cursor: 'nwse-resize' } },
+                    { dir: 'ne', style: { top: -5, right: -5, cursor: 'nesw-resize' } },
+                    { dir: 'sw', style: { bottom: -5, left: -5, cursor: 'nesw-resize' } },
+                    { dir: 'se', style: { bottom: -5, right: -5, cursor: 'nwse-resize' } },
+                  ];
+
+                  return (
+                    <div
+                      style={{
+                        position: 'absolute',
+                        left: `${minX}px`,
+                        top: `${minY}px`,
+                        width: `${boxW}px`,
+                        height: `${boxH}px`,
+                        border: allInOneGroup ? '1.5px solid #5B3B8C' : '1.5px dashed #5B3B8C',
+                        zIndex: 950,
+                        pointerEvents: 'none',
+                        boxSizing: 'border-box',
+                      }}
+                    >
+                      {/* Floating Group / Clone Quick Toolbar */}
+                      <div
+                        onPointerDown={(e) => e.stopPropagation()}
+                        className="d-flex align-items-center gap-1 bg-white border border-slate-200 rounded-lg shadow-lg px-1.5 py-1"
+                        style={{
+                          position: 'absolute',
+                          left: 0,
+                          top: barOnBottom ? undefined : '-36px',
+                          bottom: barOnBottom ? '-38px' : undefined,
+                          pointerEvents: 'auto',
+                          whiteSpace: 'nowrap',
+                          zIndex: 960,
+                        }}
+                      >
+                        <span className="text-[10px] font-semibold text-[#5B3B8C] px-1">
+                          {allInOneGroup
+                            ? `${selectedElements[0]?.groupName || 'Group'} · ${selectedElements.length}`
+                            : `${selectedElements.length} selected`}
+                        </span>
+                        {!allInOneGroup && (
+                          <button
+                            type="button"
+                            onClick={() => dispatch(groupSelectedElements())}
+                            className="btn btn-sm py-0 px-1.5 text-[10px] text-white d-inline-flex align-items-center gap-1"
+                            style={{ backgroundColor: '#5B3B8C', borderColor: '#5B3B8C' }}
+                            title="Group (Ctrl+G)"
+                          >
+                            <Group size={10} />
+                            <span>Group</span>
+                          </button>
+                        )}
+                        {hasAnyGroup && (
+                          <button
+                            type="button"
+                            onClick={() => dispatch(ungroupSelectedElements())}
+                            className="btn btn-sm btn-outline-secondary py-0 px-1.5 text-[10px] d-inline-flex align-items-center gap-1"
+                            title="Ungroup (Ctrl+Shift+G)"
+                          >
+                            <Ungroup size={10} />
+                            <span>Ungroup</span>
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => dispatch(duplicateElements())}
+                          className="btn btn-sm btn-outline-primary py-0 px-1.5 text-[10px] d-inline-flex align-items-center gap-1"
+                          title="Clone / Duplicate (Ctrl+D)"
+                        >
+                          <Copy size={10} />
+                          <span>Clone</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            dispatch(copySelectedElement());
+                            setToastMsg(`Copied ${selectedElements.length} elements (Ctrl+V to paste).`);
+                          }}
+                          className="btn btn-sm btn-outline-secondary py-0 px-1.5 text-[10px] d-inline-flex align-items-center gap-1"
+                          title="Copy (Ctrl+C)"
+                        >
+                          <ClipboardCopy size={10} />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => dispatch(deleteSelectedElements())}
+                          className="btn btn-sm btn-outline-danger py-0 px-1 text-[10px]"
+                          title="Delete Selection"
+                        >
+                          <Trash2 size={10} />
+                        </button>
+                      </div>
+
+                      {/* Dimensions Tag */}
+                      <div
+                        className="px-1.5 py-0.5 text-white rounded font-mono-tabular shadow-sm"
+                        style={{
+                          position: 'absolute',
+                          bottom: '-22px',
+                          left: '50%',
+                          transform: 'translateX(-50%)',
+                          fontSize: '10px',
+                          backgroundColor: '#5B3B8C',
+                          whiteSpace: 'nowrap',
+                        }}
+                      >
+                        {Math.round(boxW)} × {Math.round(boxH)}
+                      </div>
+
+                      {/* Group Corner Resize Handles */}
+                      {!allLocked &&
+                        groupHandles.map((h) => (
+                          <div
+                            key={h.dir}
+                            onPointerDown={(e) => startGroupResize(e, h.dir)}
+                            style={{
+                              position: 'absolute',
+                              width: '10px',
+                              height: '10px',
+                              backgroundColor: '#FFFFFF',
+                              border: '2px solid #5B3B8C',
+                              borderRadius: '2px',
+                              pointerEvents: 'auto',
+                              ...h.style,
+                            }}
+                          />
+                        ))}
+                    </div>
+                  );
+                })()}
 
               {/* Smart Snap Alignment Guides */}
               {snapGuides.map((g, idx) =>
@@ -1194,6 +2003,23 @@ export default function EditorPage() {
                     }}
                   />
                 )
+              )}
+
+              {/* Marquee Drag Selection Box */}
+              {marqueeBox && (
+                <div
+                  style={{
+                    position: 'absolute',
+                    left: `${marqueeBox.x}px`,
+                    top: `${marqueeBox.y}px`,
+                    width: `${Math.max(2, marqueeBox.w)}px`,
+                    height: `${Math.max(2, marqueeBox.h)}px`,
+                    border: '1px solid #5B3B8C',
+                    backgroundColor: 'rgba(91, 59, 140, 0.12)',
+                    zIndex: 1000,
+                    pointerEvents: 'none',
+                  }}
+                />
               )}
 
               {/* Live Figma-Style Rubberband Draw Preview */}
@@ -1236,6 +2062,7 @@ export default function EditorPage() {
             doc={doc}
             activePage={activePage}
             selectedElement={selectedElement}
+            selectedElements={selectedElements}
             assets={assets}
             isEditingActiveText={Boolean(selectedElement && editingTextId === selectedElement.id)}
             onToggleEditText={() => {
@@ -1279,6 +2106,34 @@ export default function EditorPage() {
               )
             }
             onReorderElement={(elId, direction) => dispatch(reorderElement({ id: elId, direction }))}
+            onGroupElements={() => dispatch(groupSelectedElements())}
+            onUngroupElements={(groupId) => dispatch(ungroupSelectedElements(groupId ? { groupId } : {}))}
+            onRenameGroup={(groupId, name) => dispatch(renameGroup({ groupId, name }))}
+            onDuplicateElements={() => dispatch(duplicateElements())}
+            onCopySelection={() => {
+              dispatch(copySelectedElement());
+              setToastMsg(`Copied ${selectedElements.length} elements (Ctrl+V to paste).`);
+            }}
+            onDeleteElements={() => dispatch(deleteSelectedElements())}
+            onAlignElements={(alignment) =>
+              dispatch(
+                alignElements({
+                  alignment,
+                  pageWidth: pageDims.w,
+                  pageHeight: pageDims.h,
+                })
+              )
+            }
+            onReorderElements={(direction) => dispatch(reorderElements({ direction }))}
+            onUpdateElementsBatch={(patch) => dispatch(updateElementsBatch({ patch }))}
+            onScaleElements={handleScaleSelection}
+            onSelectSingleElement={(elId) => dispatch(setSelectedElementId(elId))}
+            onSelectFullGroup={(groupId) => {
+              const members = (activePage?.elements || [])
+                .filter((item) => item.groupId === groupId)
+                .map((item) => item.id);
+              dispatch(setSelectedElementIds(members));
+            }}
             onApplySharedToAllPages={(elId) => {
               dispatch(applySharedDesignToAllPages(elId));
               setToastMsg('Applied design change to both Hindi and English pages.');

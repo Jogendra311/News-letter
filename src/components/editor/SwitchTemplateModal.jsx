@@ -112,7 +112,7 @@ export default function SwitchTemplateModal({
           {/* Center: Live Preview */}
           <div className="lg:col-span-5 bg-slate-100 overflow-auto p-4 flex flex-col items-center justify-center">
             {previewPage ? (
-              <div className="bg-white shadow border border-slate-200">
+              <div className="bg-white shadow">
                 <DocumentPageRenderer
                   page={previewPage}
                   pageConfiguration={targetTemplate.pageConfiguration}

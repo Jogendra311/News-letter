@@ -161,7 +161,7 @@ export default function DashboardPage() {
                 <div key={tpl.id} className="portal-card overflow-hidden flex flex-col">
                   <div className="bg-slate-100 border-b border-slate-200 p-3 flex justify-center h-44 overflow-hidden">
                     {firstPage ? (
-                      <div className="bg-white shadow-sm border border-slate-200">
+                      <div className="bg-white shadow-sm">
                         <DocumentPageRenderer
                           page={firstPage}
                           pageConfiguration={tpl.pageConfiguration}

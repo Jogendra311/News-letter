@@ -149,7 +149,7 @@ export default function TemplateGalleryPage() {
               <div key={tpl.id} className="portal-card overflow-hidden flex flex-col">
                 <div className="bg-slate-100 border-b border-slate-200 p-4 flex justify-center h-56 overflow-hidden">
                   {firstPage && (
-                    <div className="bg-white shadow-sm border border-slate-200">
+                    <div className="bg-white shadow-sm">
                       <DocumentPageRenderer
                         page={firstPage}
                         pageConfiguration={tpl.pageConfiguration}

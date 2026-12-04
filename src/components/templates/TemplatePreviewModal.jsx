@@ -64,12 +64,11 @@ export default function TemplatePreviewModal({ template, onClose, onUseTemplate 
             )}
 
             {activePage && (
-              <div className="bg-white shadow-md border border-slate-200">
+              <div className="bg-white shadow-md">
                 <DocumentPageRenderer
                   page={activePage}
                   pageConfiguration={template.pageConfiguration}
                   scale={0.62}
-                  showPageNumberOverlay
                 />
               </div>
             )}

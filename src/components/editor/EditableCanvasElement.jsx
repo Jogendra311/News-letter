@@ -10,15 +10,19 @@ import {
 export default function EditableCanvasElement({
   element,
   isSelected,
+  isMultiSelected = false,
   isEditingTextProp = false,
   zoom,
   gridSnap = 4,
   snapEnabled = true,
   allElements = [],
+  selectedElements = [],
   pageDims = { w: 794, h: 1123 },
   disabledInteraction = false,
   onSelect,
   onUpdate,
+  onMoveElements,
+  onCaptureSnapshot,
   onSnapGuidesChange,
   onEditingTextChange,
 }) {
@@ -161,7 +165,7 @@ export default function EditableCanvasElement({
 
   const snap = (val) => (snapEnabled ? Math.round(val / gridSnap) * gridSnap : Math.round(val));
 
-  const computeSmartSnap = (rawX, rawY, w, h) => {
+  const computeSmartSnap = (rawX, rawY, w, h, excludedIds = new Set([element.id])) => {
     if (!snapEnabled) return { x: Math.round(rawX), y: Math.round(rawY), guides: [] };
 
     const threshold = 5;
@@ -181,7 +185,7 @@ export default function EditableCanvasElement({
     ];
 
     for (const other of allElements) {
-      if (other.id === element.id) continue;
+      if (excludedIds.has(other.id)) continue;
       xTargets.push({ pos: other.x }, { pos: other.x + other.w / 2 }, { pos: other.x + other.w });
       yTargets.push({ pos: other.y }, { pos: other.y + other.h / 2 }, { pos: other.y + other.h });
     }
@@ -225,39 +229,97 @@ export default function EditableCanvasElement({
     if (disabledInteraction) return;
     if (isEditingText) return;
     e.stopPropagation();
-    onSelect(element.id);
-    if (element.locked) return;
+
+    if (e.shiftKey) {
+      onSelect(element.id, { shiftKey: true, altKey: e.altKey });
+      return;
+    }
+
+    onSelect(element.id, { shiftKey: false, altKey: e.altKey });
+
+    let dragTargets;
+    if (e.altKey) {
+      dragTargets = [element];
+    } else if (selectedElements.length > 1 && selectedElements.some((s) => s.id === element.id)) {
+      dragTargets = selectedElements;
+    } else if (element.groupId) {
+      dragTargets = allElements.filter((el) => el.groupId === element.groupId);
+    } else {
+      dragTargets = [element];
+    }
+
+    const movableTargets = dragTargets.filter((el) => !el.locked);
+    if (movableTargets.length === 0) return;
 
     const startX = e.clientX;
     const startY = e.clientY;
-    const origX = element.x;
-    const origY = element.y;
+    const targetIdSet = new Set(movableTargets.map((m) => m.id));
+    const origPositions = movableTargets.map((m) => ({ id: m.id, x: m.x, y: m.y }));
+    const origMinX = Math.min(...movableTargets.map((m) => m.x));
+    const origMinY = Math.min(...movableTargets.map((m) => m.y));
+    const origMaxX = Math.max(...movableTargets.map((m) => m.x + m.w));
+    const origMaxY = Math.max(...movableTargets.map((m) => m.y + m.h));
+    const boxW = origMaxX - origMinX;
+    const boxH = origMaxY - origMinY;
 
-    interactionRef.current = { moved: false };
+    interactionRef.current = { moved: false, snapshotCaptured: false };
 
     const handleMove = (mv) => {
       const dx = (mv.clientX - startX) / zoom;
       const dy = (mv.clientY - startY) / zoom;
-      if (Math.abs(dx) > 2 || Math.abs(dy) > 2) {
+      if (Math.abs(dx) > 1.5 || Math.abs(dy) > 1.5) {
         interactionRef.current.moved = true;
       }
+      if (!interactionRef.current.moved) return;
+
+      if (!interactionRef.current.snapshotCaptured) {
+        interactionRef.current.snapshotCaptured = true;
+        onCaptureSnapshot?.();
+      }
+
+      let snappedDx;
+      let snappedDy;
       if (mv.altKey) {
         onSnapGuidesChange?.([]);
-        onUpdate(element.id, { x: Math.round(origX + dx), y: Math.round(origY + dy) }, false);
-        return;
+        snappedDx = Math.round(dx);
+        snappedDy = Math.round(dy);
+      } else {
+        const snapped = computeSmartSnap(origMinX + dx, origMinY + dy, boxW, boxH, targetIdSet);
+        onSnapGuidesChange?.(snapped.guides);
+        snappedDx = snapped.x - origMinX;
+        snappedDy = snapped.y - origMinY;
       }
-      const snapped = computeSmartSnap(origX + dx, origY + dy, element.w, element.h);
-      onSnapGuidesChange?.(snapped.guides);
-      onUpdate(element.id, { x: snapped.x, y: snapped.y }, false);
+
+      if (origPositions.length === 1) {
+        onUpdate(
+          origPositions[0].id,
+          { x: Math.round(origPositions[0].x + snappedDx), y: Math.round(origPositions[0].y + snappedDy) },
+          false
+        );
+      } else if (onMoveElements) {
+        onMoveElements(
+          origPositions.map((p) => ({
+            id: p.id,
+            x: Math.round(p.x + snappedDx),
+            y: Math.round(p.y + snappedDy),
+          })),
+          false
+        );
+      } else {
+        origPositions.forEach((p) => {
+          onUpdate(
+            p.id,
+            { x: Math.round(p.x + snappedDx), y: Math.round(p.y + snappedDy) },
+            false
+          );
+        });
+      }
     };
 
     const handleUp = () => {
       window.removeEventListener('pointermove', handleMove);
       window.removeEventListener('pointerup', handleUp);
       onSnapGuidesChange?.([]);
-      if (interactionRef.current?.moved) {
-        onUpdate(element.id, {}, true);
-      }
     };
 
     window.addEventListener('pointermove', handleMove);
@@ -273,10 +335,15 @@ export default function EditableCanvasElement({
     const aspect = orig.h > 0 ? orig.w / orig.h : 1;
     const minW = 12;
     const minH = isLine ? 2 : 12;
+    let snapshotCaptured = false;
 
     const handleMove = (mv) => {
       const dx = (mv.clientX - startX) / zoom;
       const dy = (mv.clientY - startY) / zoom;
+      if (!snapshotCaptured && (Math.abs(dx) > 1 || Math.abs(dy) > 1)) {
+        snapshotCaptured = true;
+        onCaptureSnapshot?.();
+      }
       let nextX = orig.x;
       let nextY = orig.y;
       let nextW = orig.w;
@@ -306,7 +373,6 @@ export default function EditableCanvasElement({
     const handleUp = () => {
       window.removeEventListener('pointermove', handleMove);
       window.removeEventListener('pointerup', handleUp);
-      onUpdate(element.id, {}, true);
     };
 
     window.addEventListener('pointermove', handleMove);
@@ -320,8 +386,13 @@ export default function EditableCanvasElement({
     const rect = elRef.current.getBoundingClientRect();
     const cx = rect.left + rect.width / 2;
     const cy = rect.top + rect.height / 2;
+    let snapshotCaptured = false;
 
     const handleMove = (mv) => {
+      if (!snapshotCaptured) {
+        snapshotCaptured = true;
+        onCaptureSnapshot?.();
+      }
       const rad = Math.atan2(mv.clientY - cy, mv.clientX - cx);
       let deg = Math.round((rad * 180) / Math.PI + 90);
       if (deg > 180) deg -= 360;
@@ -337,7 +408,6 @@ export default function EditableCanvasElement({
       window.removeEventListener('pointermove', handleMove);
       window.removeEventListener('pointerup', handleUp);
       setRotatingAngle(null);
-      onUpdate(element.id, {}, true);
     };
 
     window.addEventListener('pointermove', handleMove);
@@ -389,8 +459,11 @@ export default function EditableCanvasElement({
         if (disabledInteraction) return;
         if (isTextLike && !element.locked) {
           e.stopPropagation();
-          onSelect(element.id);
+          onSelect(element.id, { isolate: true });
           setLocalEditingText(true);
+        } else if (element.groupId && !element.locked) {
+          e.stopPropagation();
+          onSelect(element.id, { isolate: true });
         }
       }}
       style={{
@@ -416,6 +489,8 @@ export default function EditableCanvasElement({
             ? '1.5px dashed #DC2626'
             : element.hidden
             ? '1.5px dashed #64748B'
+            : isMultiSelected
+            ? '1.5px solid rgba(91, 59, 140, 0.65)'
             : '1.5px solid #5B3B8C'
           : '1px dashed transparent',
         outlineOffset: '1px',
@@ -508,7 +583,7 @@ export default function EditableCanvasElement({
       )}
 
       {/* Selection Handles, Rotation Handle & Dimensions Tag */}
-      {isSelected && !isEditingText && (
+      {isSelected && !isMultiSelected && !isEditingText && (
         <>
           <div
             className="position-absolute d-flex align-items-center gap-1 px-1.5 py-0.5 text-white rounded shadow-sm"

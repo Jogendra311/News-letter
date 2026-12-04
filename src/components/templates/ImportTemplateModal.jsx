@@ -31,7 +31,7 @@ const SAMPLE_JSON_TEMPLATE = JSON.stringify(
       size: 'A4',
       orientation: 'portrait',
       margins: { top: 15, right: 15, bottom: 15, left: 15 },
-      showPageNumbers: true,
+      showPageNumbers: false,
     },
     defaultContent: {
       pages: [
@@ -458,7 +458,7 @@ export default function ImportTemplateModal({ open, onClose, onImported }) {
                 <textarea
                   className="form-control text-xs"
                   rows={7}
-                  placeholder="Paste HTML markup or plain correspondence text (first line becomes the heading)..."
+                  placeholder="Paste HTML markup or plain text content..."
                   value={textContent}
                   onChange={(e) => setTextContent(e.target.value)}
                 />
@@ -481,9 +481,9 @@ export default function ImportTemplateModal({ open, onClose, onImported }) {
                           : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
                       }`}
                     >
-                      <div className="font-semibold text-slate-900">Top Letterhead + Fields</div>
+                      <div className="font-semibold text-slate-900">Top Banner + Editable Text</div>
                       <div className="text-[11px] text-slate-500 mt-0.5">
-                        Places image as header banner with editable Ref, Subject, Body &amp; Signatory.
+                        Places image as header banner with a clean editable text area below.
                       </div>
                     </button>
                     <button
@@ -587,16 +587,11 @@ export default function ImportTemplateModal({ open, onClose, onImported }) {
           <div className="lg:col-span-5 bg-slate-100 p-4 overflow-auto flex flex-col items-center justify-center">
             {previewPage ? (
               <div className="space-y-2 flex flex-col items-center">
-                <div className="text-[11px] font-semibold text-slate-600">
-                  Live Preview · {previewTemplate.templateName}
-                  {parsedResult.isBatch ? ` (+${parsedResult.items.length - 1} more)` : ''}
-                </div>
-                <div className="bg-white shadow-md border border-slate-200">
+                <div className="bg-white shadow-md">
                   <DocumentPageRenderer
                     page={previewPage}
                     pageConfiguration={previewTemplate.pageConfiguration}
                     scale={0.35}
-                    showPageNumberOverlay
                   />
                 </div>
               </div>

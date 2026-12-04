@@ -1,4 +1,5 @@
 import { sanitizeRichHtml } from '../components/renderer/DocumentPageRenderer';
+import { parseExportedDocHtmlPages } from './docHtmlParser';
 
 export const TEMPLATE_CATEGORIES = [
   { slug: 'newsletter', label: 'Newsletter' },
@@ -133,7 +134,7 @@ export function normalizeImportedTemplateItem(rawItem, overrides = {}) {
         bottom: typeof margins.bottom === 'number' ? margins.bottom : 15,
         left: typeof margins.left === 'number' ? margins.left : 15,
       },
-      showPageNumbers: pc.showPageNumbers !== undefined ? Boolean(pc.showPageNumbers) : true,
+      showPageNumbers: Boolean(pc.showPageNumbers),
     },
     defaultContent: {
       pages: rawPages.map((p, idx) => normalizePage(p, idx)),
@@ -203,6 +204,37 @@ export function convertHtmlOrTextToTemplate({
       .replace(/^[\s\S]*?<body[^>]*>/i, '')
       .replace(/<\/body>[\s\S]*$/i, '');
 
+    const parsedDocPages = parseExportedDocHtmlPages(withoutHead);
+    if (parsedDocPages && parsedDocPages.length > 0) {
+      const resolvedDocName = (
+        templateName.trim() ||
+        deriveNameFromFileName(fileName) ||
+        'Imported Template'
+      ).slice(0, 180);
+      const allText = parsedDocPages
+        .flatMap((p) => p.elements.map((e) => e.text || ''))
+        .join(' ');
+      const docLang = detectLanguageFromText(`${resolvedDocName} ${allText}`);
+      return [
+        normalizeImportedTemplateItem(
+          {
+            templateName: resolvedDocName,
+            categorySlug,
+            documentType: 'Imported HTML Template',
+            description:
+              description.trim() ||
+              `Imported from ${fileName || 'HTML layout'}.`,
+            supportedLanguages:
+              docLang === 'bilingual' ? ['bilingual', 'hi', 'en'] : [docLang, 'bilingual'],
+            defaultContent: { pages: parsedDocPages },
+            pageConfiguration: { showPageNumbers: false },
+            isDefault,
+          },
+          {}
+        ),
+      ];
+    }
+
     if (!heading) {
       const hMatch = withoutHead.match(/<h[12][^>]*>([\s\S]*?)<\/h[12]>/i) || raw.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
       if (hMatch) {
@@ -213,22 +245,7 @@ export function convertHtmlOrTextToTemplate({
     bodyHtml = sanitizeRichHtml(withoutHead).trim();
     plainForLang = bodyHtml.replace(/<[^>]+>/g, ' ');
   } else {
-    const lines = raw.split(/\r?\n/);
-    const firstNonEmptyIdx = lines.findIndex((l) => l.trim().length > 0);
-    let bodyLines = lines;
-
-    if (firstNonEmptyIdx !== -1) {
-      const firstLine = lines[firstNonEmptyIdx].replace(/^#+\s*/, '').trim();
-      if (!heading && firstLine.length > 0 && firstLine.length <= 120) {
-        heading = firstLine;
-        bodyLines = lines.slice(firstNonEmptyIdx + 1);
-      } else if (heading && firstLine === heading) {
-        bodyLines = lines.slice(firstNonEmptyIdx + 1);
-      }
-    }
-
-    const paragraphs = bodyLines
-      .join('\n')
+    const paragraphs = raw
       .split(/\n{2,}/)
       .map((block) => block.trim())
       .filter(Boolean)
@@ -237,76 +254,23 @@ export function convertHtmlOrTextToTemplate({
     bodyHtml = paragraphs.join('') || `<p>${escapeHtmlText(raw)}</p>`;
   }
 
-  const resolvedName = (heading || deriveNameFromFileName(fileName) || 'Imported Correspondence Template').slice(0, 180);
+  const resolvedName = (heading || deriveNameFromFileName(fileName) || 'Imported Template').slice(0, 180);
   const detectedLang = detectLanguageFromText(`${resolvedName} ${plainForLang}`);
   const fontFamily =
     detectedLang === 'hi'
       ? "'Noto Sans Devanagari', sans-serif"
       : "'DM Sans', 'Noto Sans Devanagari', sans-serif";
-  const headingFont =
-    detectedLang === 'hi'
-      ? "'Noto Sans Devanagari', sans-serif"
-      : "'Plus Jakarta Sans', 'Noto Sans Devanagari', sans-serif";
 
   const elements = [
-    {
-      id: 'imp-txt-accent',
-      type: 'shape',
-      shapeKind: 'rectangle',
-      semanticRole: 'decorative',
-      x: 56,
-      y: 44,
-      w: 682,
-      h: 6,
-      zIndex: 1,
-      style: {
-        backgroundColor: '#5B3B8C',
-        borderRadius: '3px',
-      },
-    },
-    {
-      id: 'imp-txt-heading',
-      type: 'text',
-      semanticRole: 'title',
-      x: 56,
-      y: 66,
-      w: 682,
-      h: 48,
-      zIndex: 2,
-      text: resolvedName,
-      html: `<div style="font-weight:700;">${escapeHtmlText(resolvedName)}</div>`,
-      style: {
-        fontFamily: headingFont,
-        fontSize: 20,
-        fontWeight: '700',
-        color: '#0F172A',
-        textAlign: 'left',
-      },
-    },
-    {
-      id: 'imp-txt-divider',
-      type: 'divider',
-      shapeKind: 'line-horizontal',
-      semanticRole: 'decorative',
-      x: 56,
-      y: 120,
-      w: 682,
-      h: 4,
-      zIndex: 2,
-      style: {
-        borderColor: '#CBD5E1',
-        borderWidth: 1.5,
-      },
-    },
     {
       id: 'imp-txt-body',
       type: 'text',
       semanticRole: 'body',
-      x: 56,
-      y: 140,
-      w: 682,
-      h: 910,
-      zIndex: 3,
+      x: 40,
+      y: 40,
+      w: 714,
+      h: 1043,
+      zIndex: 1,
       text: plainForLang.trim(),
       html: bodyHtml,
       style: {
@@ -316,6 +280,9 @@ export function convertHtmlOrTextToTemplate({
         color: '#1E293B',
         lineHeight: 1.6,
         textAlign: 'left',
+        fillType: 'none',
+        borderWidth: 0,
+        padding: 4,
       },
     },
   ];
@@ -385,48 +352,27 @@ export function convertImageToTemplate({
             zIndex: 1,
             src,
             alt: resolvedName,
-            style: { opacity: 1 },
-          },
-          {
-            id: 'imp-bg-heading',
-            type: 'text',
-            semanticRole: 'title',
-            x: 64,
-            y: 170,
-            w: 666,
-            h: 48,
-            zIndex: 3,
-            text: resolvedName,
-            html: `<div style="font-weight:700;">${escapeHtmlText(resolvedName)}</div>`,
-            style: {
-              fontFamily: "'Plus Jakarta Sans', 'Noto Sans Devanagari', sans-serif",
-              fontSize: 19,
-              fontWeight: '700',
-              color: '#0F172A',
-              backgroundColor: 'rgba(255,255,255,0.82)',
-              padding: 8,
-              borderRadius: '6px',
-            },
+            style: { opacity: 1, borderWidth: 0 },
           },
           {
             id: 'imp-bg-body',
             type: 'text',
             semanticRole: 'body',
-            x: 64,
-            y: 236,
-            w: 666,
-            h: 740,
-            zIndex: 4,
-            text: 'Enter official correspondence body here...',
-            html: '<p style="margin:0 0 10px 0;">Ref. No.: ________________________ &nbsp;&nbsp;&nbsp; Date: ______________</p><p style="margin:0 0 12px 0;"><strong>Subject / विषय:</strong> Enter subject line here</p><p style="margin:0;">Enter your Hindi, English, or bilingual correspondence text here. Drag, resize, or format any overlay block.</p>',
+            x: 56,
+            y: 120,
+            w: 682,
+            h: 880,
+            zIndex: 2,
+            text: 'Double-click to edit text...',
+            html: '<p style="margin:0;">Double-click to edit text...</p>',
             style: {
               fontFamily: "'DM Sans', 'Noto Sans Devanagari', sans-serif",
               fontSize: 13.5,
               color: '#1E293B',
               lineHeight: 1.6,
-              backgroundColor: 'rgba(255,255,255,0.82)',
-              padding: 12,
-              borderRadius: '6px',
+              fillType: 'none',
+              borderWidth: 0,
+              padding: 8,
             },
           },
         ]
@@ -435,96 +381,34 @@ export function convertImageToTemplate({
             id: 'imp-lh-banner',
             type: 'image',
             semanticRole: 'logo',
-            x: 48,
+            x: 40,
             y: 32,
-            w: 698,
-            h: 144,
+            w: 714,
+            h: 150,
             zIndex: 1,
             src,
             alt: resolvedName,
-            style: { opacity: 1 },
-          },
-          {
-            id: 'imp-lh-divider',
-            type: 'divider',
-            shapeKind: 'line-horizontal',
-            semanticRole: 'decorative',
-            x: 48,
-            y: 188,
-            w: 698,
-            h: 4,
-            zIndex: 2,
-            style: { borderColor: '#5B3B8C', borderWidth: 2 },
-          },
-          {
-            id: 'imp-lh-meta',
-            type: 'text',
-            semanticRole: 'header',
-            x: 48,
-            y: 204,
-            w: 698,
-            h: 34,
-            zIndex: 3,
-            text: 'Ref. No.: __________________   Date: __________________',
-            html: '<div style="display:flex;justify-content:space-between;"><span><strong>Ref. No. / पत्रांक:</strong> __________________</span><span><strong>Date / दिनांक:</strong> __________________</span></div>',
-            style: {
-              fontFamily: "'DM Sans', 'Noto Sans Devanagari', sans-serif",
-              fontSize: 12.5,
-              color: '#334155',
-            },
-          },
-          {
-            id: 'imp-lh-subject',
-            type: 'text',
-            semanticRole: 'title',
-            x: 48,
-            y: 252,
-            w: 698,
-            h: 44,
-            zIndex: 4,
-            text: 'Subject / विषय: Official Correspondence',
-            html: '<div><strong>Subject / विषय:</strong> Official Correspondence</div>',
-            style: {
-              fontFamily: "'Plus Jakarta Sans', 'Noto Sans Devanagari', sans-serif",
-              fontSize: 15,
-              fontWeight: '600',
-              color: '#0F172A',
-            },
+            style: { opacity: 1, borderWidth: 0 },
           },
           {
             id: 'imp-lh-body',
             type: 'text',
             semanticRole: 'body',
-            x: 48,
-            y: 308,
-            w: 698,
-            h: 590,
-            zIndex: 5,
-            text: 'Dear Sir / Madam, enter letter content here.',
-            html: '<p style="margin:0 0 12px 0;">महोदय / महोदया,</p><p style="margin:0 0 12px 0;">Enter the bilingual or English/Hindi body content for your official communication here. All text blocks, headers, and graphics remain fully editable.</p>',
+            x: 40,
+            y: 198,
+            w: 714,
+            h: 880,
+            zIndex: 2,
+            text: 'Double-click to edit text...',
+            html: '<p style="margin:0;">Double-click to edit text...</p>',
             style: {
               fontFamily: "'DM Sans', 'Noto Sans Devanagari', sans-serif",
               fontSize: 13.5,
               color: '#1E293B',
               lineHeight: 1.65,
-            },
-          },
-          {
-            id: 'imp-lh-sign',
-            type: 'text',
-            semanticRole: 'footer',
-            x: 456,
-            y: 924,
-            w: 290,
-            h: 96,
-            zIndex: 6,
-            text: 'Authorized Signatory',
-            html: '<div style="text-align:right;"><div><strong>भवदीय / Yours faithfully,</strong></div><div style="margin-top:34px;font-weight:700;">Authorized Signatory</div><div style="font-size:12px;color:#475569;">Designation / Department</div></div>',
-            style: {
-              fontFamily: "'DM Sans', 'Noto Sans Devanagari', sans-serif",
-              fontSize: 13,
-              color: '#0F172A',
-              textAlign: 'right',
+              fillType: 'none',
+              borderWidth: 0,
+              padding: 4,
             },
           },
         ];

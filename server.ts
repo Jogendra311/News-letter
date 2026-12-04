@@ -38,6 +38,7 @@ import {
   resolveFillCss,
   resolveShapeBorderRadius,
 } from './src/shared/styleHelpers.js';
+import { cleanLegacyPages } from './src/shared/docHtmlParser.js';
 
 dotenv.config();
 
@@ -344,6 +345,26 @@ function loadDatabase(): PortalDatabase {
     } else if (asset.base64Content && !asset.dataUrl) {
       asset.dataUrl = `data:${asset.mimeType};base64,${asset.base64Content}`;
       migrated = true;
+    }
+  }
+  for (const tpl of parsed.templates || []) {
+    if (tpl.defaultContent?.pages) {
+      const cleaned = cleanLegacyPages(tpl.defaultContent.pages);
+      if (cleaned.changed) {
+        tpl.defaultContent.pages = cleaned.pages as DocumentPage[];
+        if (tpl.pageConfiguration) tpl.pageConfiguration.showPageNumbers = false;
+        migrated = true;
+      }
+    }
+  }
+  for (const doc of parsed.documents || []) {
+    if (doc.editableContent?.pages) {
+      const cleaned = cleanLegacyPages(doc.editableContent.pages);
+      if (cleaned.changed) {
+        doc.editableContent.pages = cleaned.pages as DocumentPage[];
+        if (doc.pageConfiguration) doc.pageConfiguration.showPageNumbers = false;
+        migrated = true;
+      }
     }
   }
   if (migrated) {
@@ -1747,7 +1768,7 @@ async function startServer() {
           size: data.pageConfiguration?.size || 'A4',
           orientation: data.pageConfiguration?.orientation || 'portrait',
           margins: data.pageConfiguration?.margins || { top: 15, right: 15, bottom: 15, left: 15 },
-          showPageNumbers: data.pageConfiguration?.showPageNumbers ?? true,
+          showPageNumbers: Boolean(data.pageConfiguration?.showPageNumbers),
         },
         templateVersion: 1,
         isBuiltIn: false,

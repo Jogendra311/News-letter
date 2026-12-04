@@ -199,7 +199,7 @@ export default function PreviewAndExportModal({ open, doc, initialMode = 'previe
 
           <div className="flex-1 overflow-auto bg-slate-200 p-6 flex flex-col items-center gap-6">
             {pagesToShow.map((p, idx) => (
-              <div key={p.id || idx} className="bg-white shadow-lg border border-slate-300">
+              <div key={p.id || idx} className="bg-white shadow-lg">
                 <DocumentPageRenderer
                   page={p}
                   pageConfiguration={doc.pageConfiguration}

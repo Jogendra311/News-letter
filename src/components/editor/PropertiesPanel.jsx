@@ -45,15 +45,21 @@ import {
   Link as LinkIcon,
   RefreshCw,
   Upload,
+  Group,
+  Ungroup,
+  ClipboardCopy,
+  Layers,
 } from 'lucide-react';
 import { resolveAssetUrl } from '../../api/client';
 import { deleteAsset, uploadAsset } from '../../store/assetsSlice';
 import {
   BUILTIN_FONT_GROUPS,
   FONT_STYLE_OPTIONS,
+  TEXT_STYLE_PRESETS,
   deriveFontFamilyName,
   formatCssFontFamily,
   getCustomFontOptions,
+  isFontAsset,
 } from '../../shared/fontCatalog';
 import { COLOR_PRESETS, SHAPE_CATEGORIES } from '../../shared/shapeCatalog';
 import {
@@ -78,6 +84,7 @@ export default function PropertiesPanel({
   doc,
   activePage,
   selectedElement,
+  selectedElements = [],
   assets,
   isEditingActiveText = false,
   onToggleEditText,
@@ -88,6 +95,18 @@ export default function PropertiesPanel({
   onDuplicateElement,
   onAlignElement,
   onReorderElement,
+  onGroupElements,
+  onUngroupElements,
+  onRenameGroup,
+  onDuplicateElements,
+  onCopySelection,
+  onDeleteElements,
+  onAlignElements,
+  onReorderElements,
+  onUpdateElementsBatch,
+  onScaleElements,
+  onSelectSingleElement,
+  onSelectFullGroup,
   onApplySharedToAllPages,
   onUpdatePageConfig,
   onUpdatePageProps,
@@ -97,6 +116,7 @@ export default function PropertiesPanel({
   const [showLinkBox, setShowLinkBox] = useState(false);
   const [fontUploading, setFontUploading] = useState(false);
   const [fontUploadError, setFontUploadError] = useState('');
+  const [showFontBrowser, setShowFontBrowser] = useState(false);
   const [independentCorners, setIndependentCorners] = useState(false);
   const [radiusDraft, setRadiusDraft] = useState(null);
   const [cornerDrafts, setCornerDrafts] = useState({});
@@ -114,7 +134,7 @@ export default function PropertiesPanel({
     setPaddingDraft(null);
     setShowLinkBox(false);
     setFontUploadError('');
-  }, [selectedElement?.id, selectedElement?.style?.borderRadius]);
+  }, [selectedElement?.id, selectedElement?.style?.borderRadius, selectedElements.length]);
 
   const customFonts = getCustomFontOptions(assets);
   const allBuiltinFontValues = BUILTIN_FONT_GROUPS.flatMap((g) => g.fonts.map((f) => f.value));
@@ -126,6 +146,291 @@ export default function PropertiesPanel({
     document.execCommand(cmd, false, val);
     return true;
   };
+
+  if (selectedElements.length > 1) {
+    const minX = Math.min(...selectedElements.map((e) => e.x));
+    const minY = Math.min(...selectedElements.map((e) => e.y));
+    const maxX = Math.max(...selectedElements.map((e) => e.x + e.w));
+    const maxY = Math.max(...selectedElements.map((e) => e.y + e.h));
+    const boxW = Math.max(12, Math.round(maxX - minX));
+    const boxH = Math.max(12, Math.round(maxY - minY));
+    const distinctGroupIds = Array.from(
+      new Set(selectedElements.map((e) => e.groupId).filter(Boolean))
+    );
+    const allInOneGroup =
+      distinctGroupIds.length === 1 && selectedElements.every((e) => e.groupId === distinctGroupIds[0]);
+    const hasAnyGroup = distinctGroupIds.length > 0;
+    const allLocked = selectedElements.every((e) => e.locked);
+    const allHidden = selectedElements.every((e) => e.hidden);
+    const activeGroupId = allInOneGroup ? distinctGroupIds[0] : null;
+    const activeGroupName = allInOneGroup ? selectedElements[0]?.groupName || 'Group' : '';
+
+    return (
+      <div data-properties-panel="true" className="p-4 space-y-4 text-sm overflow-y-auto h-full">
+        <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-200">
+          <div className="min-w-0">
+            <div className="text-xs font-bold text-slate-900 flex items-center gap-1.5 truncate">
+              <Layers size={13} className="text-[#5B3B8C] shrink-0" />
+              <span className="truncate">
+                {allInOneGroup ? activeGroupName : `${selectedElements.length} Elements Selected`}
+              </span>
+            </div>
+            <div className="text-[11px] text-slate-500">
+              {allInOneGroup
+                ? `Grouped UI · ${selectedElements.length} items`
+                : 'Group them to move & clone together'}
+            </div>
+          </div>
+          <div className="flex items-center gap-1 shrink-0">
+            <button
+              type="button"
+              title={allHidden ? 'Show All' : 'Hide All'}
+              onClick={() => onUpdateElementsBatch?.({ hidden: !allHidden })}
+              className={`btn btn-sm p-1 ${allHidden ? 'btn-secondary' : 'btn-outline-secondary'}`}
+            >
+              {allHidden ? <EyeOff size={13} /> : <Eye size={13} />}
+            </button>
+            <button
+              type="button"
+              title={allLocked ? 'Unlock All' : 'Lock All'}
+              onClick={() => onUpdateElementsBatch?.({ locked: !allLocked })}
+              className={`btn btn-sm p-1 ${allLocked ? 'btn-danger' : 'btn-outline-secondary'}`}
+            >
+              {allLocked ? <Lock size={13} /> : <Unlock size={13} />}
+            </button>
+            <button
+              type="button"
+              title="Delete Selection (Del)"
+              onClick={() => onDeleteElements?.()}
+              className="btn btn-sm btn-outline-danger p-1"
+            >
+              <Trash2 size={13} />
+            </button>
+          </div>
+        </div>
+
+        {/* Group / Ungroup / Clone / Copy Actions */}
+        <div className="space-y-2">
+          <div className="flex items-center gap-1.5">
+            {!allInOneGroup && (
+              <button
+                type="button"
+                onClick={() => onGroupElements?.()}
+                className="btn btn-sm text-white flex-1 d-flex align-items-center justify-content-center gap-1.5 text-xs"
+                style={{ backgroundColor: '#5B3B8C', borderColor: '#5B3B8C' }}
+                title="Group Selected Elements (Ctrl+G)"
+              >
+                <Group size={13} />
+                <span>Group (Ctrl+G)</span>
+              </button>
+            )}
+            {hasAnyGroup && (
+              <button
+                type="button"
+                onClick={() => onUngroupElements?.()}
+                className="btn btn-sm btn-outline-secondary flex-1 d-flex align-items-center justify-content-center gap-1.5 text-xs"
+                title="Ungroup Elements (Ctrl+Shift+G)"
+              >
+                <Ungroup size={13} />
+                <span>Ungroup</span>
+              </button>
+            )}
+          </div>
+
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => onDuplicateElements?.()}
+              className="btn btn-sm btn-outline-primary flex-1 d-flex align-items-center justify-content-center gap-1.5 text-xs"
+              title="Clone Design (Ctrl+D)"
+            >
+              <Copy size={13} />
+              <span>Clone Design (Ctrl+D)</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onCopySelection?.()}
+              className="btn btn-sm btn-outline-secondary d-flex align-items-center justify-content-center gap-1 px-2 text-xs"
+              title="Copy Selection (Ctrl+C)"
+            >
+              <ClipboardCopy size={13} />
+              <span>Copy</span>
+            </button>
+          </div>
+        </div>
+
+        {allInOneGroup && activeGroupId && (
+          <div>
+            <label className="form-label text-[11px] font-semibold text-slate-600 mb-1">
+              Group Name
+            </label>
+            <input
+              type="text"
+              className="form-control form-control-sm text-xs"
+              value={activeGroupName}
+              onChange={(e) => onRenameGroup?.(activeGroupId, e.target.value)}
+              placeholder="e.g. Sector Capsule Badge"
+            />
+          </div>
+        )}
+
+        {/* Align & Z-Order Selection */}
+        <div className="space-y-2 pt-2 border-t border-slate-200">
+          <div className="text-xs font-semibold text-slate-700">Align &amp; Layer Order</div>
+          <div className="flex items-center justify-between gap-1">
+            {[
+              { id: 'left', title: 'Align Left', Icon: AlignStartVertical },
+              { id: 'center-h', title: 'Align Horizontal Center', Icon: AlignCenterVertical },
+              { id: 'right', title: 'Align Right', Icon: AlignEndVertical },
+              { id: 'top', title: 'Align Top', Icon: AlignStartHorizontal },
+              { id: 'center-v', title: 'Align Vertical Middle', Icon: AlignCenterHorizontal },
+              { id: 'bottom', title: 'Align Bottom', Icon: AlignEndHorizontal },
+            ].map(({ id, title, Icon }) => (
+              <button
+                key={id}
+                type="button"
+                title={title}
+                disabled={allLocked}
+                onClick={() => onAlignElements?.(id)}
+                className="btn btn-sm btn-outline-secondary p-1.5 flex-1 d-flex justify-content-center"
+              >
+                <Icon size={13} />
+              </button>
+            ))}
+          </div>
+
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={() => onReorderElements?.('back')}
+              className="btn btn-sm btn-outline-secondary py-1 px-1.5 flex-1 d-flex align-items-center justify-content-center gap-1 text-[11px]"
+            >
+              <ArrowDownToLine size={12} />
+              <span>Back</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onReorderElements?.('backward')}
+              className="btn btn-sm btn-outline-secondary p-1.5"
+              title="Send Backward (Ctrl+[)"
+            >
+              <ArrowDown size={12} />
+            </button>
+            <button
+              type="button"
+              onClick={() => onReorderElements?.('forward')}
+              className="btn btn-sm btn-outline-secondary p-1.5"
+              title="Bring Forward (Ctrl+])"
+            >
+              <ArrowUp size={12} />
+            </button>
+            <button
+              type="button"
+              onClick={() => onReorderElements?.('front')}
+              className="btn btn-sm btn-outline-secondary py-1 px-1.5 flex-1 d-flex align-items-center justify-content-center gap-1 text-[11px]"
+            >
+              <ArrowUpToLine size={12} />
+              <span>Front</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Combined Bounding Box Frame */}
+        <div className="space-y-2 pt-2 border-t border-slate-200">
+          <div className="text-xs font-semibold text-slate-700">Group Position &amp; Size</div>
+          <div className="grid grid-cols-4 gap-1.5">
+            <div>
+              <label className="text-[11px] text-slate-500 block">X</label>
+              <input
+                type="number"
+                className="form-control form-control-sm px-1.5 font-mono-tabular text-xs"
+                value={Math.round(minX)}
+                onChange={(e) => {
+                  const nextX = Number(e.target.value) || 0;
+                  const dx = nextX - minX;
+                  onScaleElements?.({ dx, dy: 0 });
+                }}
+              />
+            </div>
+            <div>
+              <label className="text-[11px] text-slate-500 block">Y</label>
+              <input
+                type="number"
+                className="form-control form-control-sm px-1.5 font-mono-tabular text-xs"
+                value={Math.round(minY)}
+                onChange={(e) => {
+                  const nextY = Number(e.target.value) || 0;
+                  const dy = nextY - minY;
+                  onScaleElements?.({ dx: 0, dy });
+                }}
+              />
+            </div>
+            <div>
+              <label className="text-[11px] text-slate-500 block">W</label>
+              <input
+                type="number"
+                min={16}
+                className="form-control form-control-sm px-1.5 font-mono-tabular text-xs"
+                value={boxW}
+                onChange={(e) => {
+                  const nextW = Math.max(16, Number(e.target.value) || 16);
+                  onScaleElements?.({ scaleX: nextW / boxW, scaleY: 1, originX: minX, originY: minY });
+                }}
+              />
+            </div>
+            <div>
+              <label className="text-[11px] text-slate-500 block">H</label>
+              <input
+                type="number"
+                min={12}
+                className="form-control form-control-sm px-1.5 font-mono-tabular text-xs"
+                value={boxH}
+                onChange={(e) => {
+                  const nextH = Math.max(12, Number(e.target.value) || 12);
+                  onScaleElements?.({ scaleX: 1, scaleY: nextH / boxH, originX: minX, originY: minY });
+                }}
+              />
+            </div>
+          </div>
+        </div>
+
+        {/* Individual Members Quick Edit */}
+        <div className="space-y-1.5 pt-2 border-t border-slate-200">
+          <div className="text-xs font-semibold text-slate-700">
+            Items in Selection ({selectedElements.length})
+          </div>
+          <p className="text-[11px] text-slate-500 m-0">
+            Double-click any text on the canvas or click Edit below to tweak an item without ungrouping.
+          </p>
+          <div className="space-y-1 max-h-48 overflow-y-auto pr-0.5">
+            {[...selectedElements]
+              .sort((a, b) => (b.zIndex || 1) - (a.zIndex || 1))
+              .map((member) => (
+                <div
+                  key={member.id}
+                  className="flex items-center justify-between gap-2 px-2 py-1.5 rounded bg-slate-50 border border-slate-200 text-xs"
+                >
+                  <span className="truncate text-slate-700">
+                    {member.type === 'shape' || member.type === 'divider'
+                      ? `shape · ${member.shapeKind || 'rect'}`
+                      : member.text
+                      ? `${member.type} · ${String(member.text).slice(0, 22)}`
+                      : `${member.type} · ${member.semanticRole || member.id}`}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => onSelectSingleElement?.(member.id)}
+                    className="btn btn-sm btn-outline-secondary py-0 px-2 text-[11px] shrink-0"
+                  >
+                    Edit
+                  </button>
+                </div>
+              ))}
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   if (!selectedElement) {
     const cfg = doc.pageConfiguration || {
@@ -361,6 +666,35 @@ export default function PropertiesPanel({
 
   return (
     <div data-properties-panel="true" className="p-4 space-y-4 text-sm overflow-y-auto h-full">
+      {el.groupId && (
+        <div className="p-2 rounded-lg bg-[#F3EFFA] border border-[#D8C9EE] flex items-center justify-between gap-2">
+          <div className="min-w-0">
+            <div className="text-[11px] font-semibold text-[#5B3B8C] truncate">
+              In {el.groupName || 'Group'}
+            </div>
+            <div className="text-[10px] text-slate-600">Editing individual item</div>
+          </div>
+          <div className="flex items-center gap-1 shrink-0">
+            <button
+              type="button"
+              onClick={() => onSelectFullGroup?.(el.groupId)}
+              className="btn btn-sm py-0.5 px-2 text-[11px] text-white"
+              style={{ backgroundColor: '#5B3B8C', borderColor: '#5B3B8C' }}
+            >
+              Select Group
+            </button>
+            <button
+              type="button"
+              onClick={() => onUngroupElements?.(el.groupId)}
+              className="btn btn-sm btn-outline-secondary py-0.5 px-1.5 text-[11px]"
+              title="Ungroup (Ctrl+Shift+G)"
+            >
+              <Ungroup size={11} />
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Header & Quick Actions */}
       <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-200">
         <div className="min-w-0">
@@ -1090,51 +1424,101 @@ export default function PropertiesPanel({
           </div>
 
           <div className="space-y-2">
-            <div className="flex items-center justify-between gap-2">
+            {/* Quick Typography Presets */}
+            <div>
+              <label className="form-label text-[11px] font-semibold text-slate-700 mb-1">
+                Text Style Presets
+              </label>
+              <div className="flex flex-wrap gap-1">
+                {TEXT_STYLE_PRESETS.map((preset) => {
+                  const isActivePreset =
+                    Number(s.fontSize || 13) === preset.fontSize &&
+                    String(s.fontWeight || '400') === preset.fontWeight &&
+                    (s.fontStyle || 'normal') === preset.fontStyle;
+                  return (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={() => {
+                        setFontSizeDraft(null);
+                        setLineHeightDraft(null);
+                        setLetterSpacingDraft(null);
+                        updateStyle({
+                          fontSize: preset.fontSize,
+                          fontWeight: preset.fontWeight,
+                          fontStyle: preset.fontStyle,
+                          lineHeight: preset.lineHeight,
+                          letterSpacing: preset.letterSpacing,
+                        });
+                      }}
+                      className={`btn btn-sm py-0.5 px-1.5 text-[11px] ${
+                        isActivePreset ? 'btn-dark' : 'btn-outline-secondary'
+                      }`}
+                    >
+                      {preset.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between gap-1.5">
               <label className="form-label text-xs font-semibold text-slate-700 mb-0">
                 Font Family
               </label>
-              <label
-                className="btn btn-sm btn-outline-primary py-0 px-1.5 text-[11px] d-inline-flex align-items-center gap-1 cursor-pointer mb-0"
-                title="Upload Custom Font (.ttf, .otf, .woff, .woff2)"
-              >
-                <Upload size={11} />
-                <span>{fontUploading ? 'Uploading...' : 'Upload Font'}</span>
-                <input
-                  type="file"
-                  accept=".ttf,.otf,.woff,.woff2,font/ttf,font/otf,font/woff,font/woff2"
-                  className="d-none"
-                  disabled={fontUploading}
-                  onChange={async (e) => {
-                    const file = e.target.files?.[0];
-                    if (!file) return;
-                    setFontUploading(true);
-                    setFontUploadError('');
-                    try {
-                      const uploaded = await dispatch(
-                        uploadAsset({ file, category: 'font' })
-                      ).unwrap();
-                      const familyName =
-                        uploaded.fontFamilyName || deriveFontFamilyName(uploaded.originalName);
-                      const cssFamily = formatCssFontFamily(familyName);
-                      if (isEditingActiveText && hasActiveTextSelection?.()) {
-                        runRichCmd('fontName', cssFamily);
-                      } else {
-                        updateStyle({ fontFamily: cssFamily });
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => setShowFontBrowser((v) => !v)}
+                  className={`btn btn-sm py-0 px-1.5 text-[11px] ${
+                    showFontBrowser ? 'btn-dark' : 'btn-outline-secondary'
+                  }`}
+                >
+                  {showFontBrowser ? 'Hide Previews' : 'Preview Fonts'}
+                </button>
+                <label
+                  className="btn btn-sm btn-outline-primary py-0 px-1.5 text-[11px] d-inline-flex align-items-center gap-1 cursor-pointer mb-0"
+                  title="Upload Custom Font (.ttf, .otf, .woff, .woff2)"
+                >
+                  <Upload size={11} />
+                  <span>{fontUploading ? 'Uploading...' : 'Upload'}</span>
+                  <input
+                    type="file"
+                    accept=".ttf,.otf,.woff,.woff2,font/ttf,font/otf,font/woff,font/woff2"
+                    className="d-none"
+                    disabled={fontUploading}
+                    onChange={async (e) => {
+                      const file = e.target.files?.[0];
+                      if (!file) return;
+                      setFontUploading(true);
+                      setFontUploadError('');
+                      try {
+                        const uploaded = await dispatch(
+                          uploadAsset({ file, category: 'font' })
+                        ).unwrap();
+                        const familyName =
+                          uploaded.fontFamilyName || deriveFontFamilyName(uploaded.originalName);
+                        const cssFamily = formatCssFontFamily(familyName);
+                        if (isEditingActiveText && hasActiveTextSelection?.()) {
+                          runRichCmd('fontName', cssFamily);
+                        } else {
+                          updateStyle({ fontFamily: cssFamily });
+                        }
+                      } catch (err) {
+                        setFontUploadError(
+                          err?.response?.data?.error ||
+                            err?.message ||
+                            'Font upload failed. Upload .ttf, .otf, .woff, or .woff2.'
+                        );
+                      } finally {
+                        setFontUploading(false);
+                        e.target.value = '';
                       }
-                    } catch (err) {
-                      setFontUploadError(
-                        err?.response?.data?.error ||
-                          err?.message ||
-                          'Font upload failed. Upload .ttf, .otf, .woff, or .woff2.'
-                      );
-                    } finally {
-                      setFontUploading(false);
-                      e.target.value = '';
-                    }
-                  }}
-                />
-              </label>
+                    }}
+                  />
+                </label>
+              </div>
             </div>
 
             {fontUploadError && (
@@ -1145,6 +1529,7 @@ export default function PropertiesPanel({
 
             <select
               className="form-select form-select-sm text-xs"
+              style={{ fontFamily: s.fontFamily || "'DM Sans', sans-serif" }}
               value={s.fontFamily || "'DM Sans', sans-serif"}
               onChange={(e) => {
                 const nextFamily = e.target.value;
@@ -1163,7 +1548,7 @@ export default function PropertiesPanel({
               {customFonts.length > 0 && (
                 <optgroup label="Uploaded Custom Fonts">
                   {customFonts.map((f) => (
-                    <option key={f.id} value={f.value}>
+                    <option key={f.id} value={f.value} style={{ fontFamily: f.value }}>
                       {f.label} ({f.format.toUpperCase()})
                     </option>
                   ))}
@@ -1172,13 +1557,59 @@ export default function PropertiesPanel({
               {BUILTIN_FONT_GROUPS.map((grp) => (
                 <optgroup key={grp.label} label={grp.label}>
                   {grp.fonts.map((f) => (
-                    <option key={f.value} value={f.value}>
+                    <option key={f.value} value={f.value} style={{ fontFamily: f.value }}>
                       {f.label}
                     </option>
                   ))}
                 </optgroup>
               ))}
             </select>
+
+            {showFontBrowser && (
+              <div className="p-2 rounded border border-slate-200 bg-slate-50 max-h-56 overflow-y-auto space-y-2.5">
+                {BUILTIN_FONT_GROUPS.map((grp) => (
+                  <div key={grp.label} className="space-y-1">
+                    <div className="text-[10px] font-bold text-slate-500 uppercase tracking-wide px-0.5">
+                      {grp.label}
+                    </div>
+                    <div className="grid grid-cols-1 gap-1">
+                      {grp.fonts.map((f) => {
+                        const isActiveFont = (s.fontFamily || "'DM Sans', sans-serif") === f.value;
+                        return (
+                          <button
+                            key={f.value}
+                            type="button"
+                            onMouseDown={(e) => e.preventDefault()}
+                            onClick={() => {
+                              if (isEditingActiveText && hasActiveTextSelection?.()) {
+                                runRichCmd('fontName', f.value);
+                              } else {
+                                updateStyle({ fontFamily: f.value });
+                              }
+                            }}
+                            className={`w-100 text-left px-2 py-1 rounded border text-xs flex items-center justify-between gap-2 ${
+                              isActiveFont
+                                ? 'bg-[#F3EFFA] border-[#5B3B8C] text-[#5B3B8C]'
+                                : 'bg-white border-slate-200 text-slate-800 hover:bg-slate-100'
+                            }`}
+                          >
+                            <span className="truncate" style={{ fontFamily: f.value, fontSize: '12px' }}>
+                              {f.label.split(' (')[0]}
+                            </span>
+                            <span
+                              className="text-[11px] text-slate-500 shrink-0"
+                              style={{ fontFamily: f.value }}
+                            >
+                              Aa अआ
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
 
             {customFonts.length > 0 && (
               <div className="space-y-1 p-1.5 rounded border border-slate-200 bg-slate-50 max-h-24 overflow-y-auto">
@@ -1478,24 +1909,34 @@ export default function PropertiesPanel({
 
           <div>
             <label className="form-label text-xs font-semibold text-slate-700 mb-1">
-              Or Replace With Uploaded Asset
+              Or Replace With Uploaded Asset ({assets.filter((a) => !isFontAsset(a)).length})
             </label>
-            <div className="grid grid-cols-3 gap-1.5 max-h-40 overflow-y-auto p-1 bg-slate-50 rounded border border-slate-200">
-              {assets.map((a) => (
-                <button
-                  key={a.id}
-                  type="button"
-                  onClick={() => onUpdateElement(el.id, { src: a.dataUrl || a.url, alt: a.originalName }, true)}
-                  className="p-1 bg-white border border-slate-200 rounded hover:border-[#5B3B8C] h-14 flex items-center justify-center"
-                  title={a.originalName}
-                >
-                  <img
-                    src={a.dataUrl || resolveAssetUrl(a.url)}
-                    alt={a.originalName}
-                    className="max-h-full max-w-full object-contain"
-                  />
-                </button>
-              ))}
+            <div className="grid grid-cols-3 gap-1.5 max-h-48 overflow-y-auto p-1 bg-slate-50 rounded border border-slate-200">
+              {assets.filter((a) => !isFontAsset(a)).length === 0 ? (
+                <div className="col-span-3 text-[11px] text-slate-400 text-center py-3">
+                  No uploaded image assets yet
+                </div>
+              ) : (
+                assets
+                  .filter((a) => !isFontAsset(a))
+                  .map((a) => (
+                    <button
+                      key={a.id}
+                      type="button"
+                      onClick={() =>
+                        onUpdateElement(el.id, { src: a.dataUrl || a.url, alt: a.originalName }, true)
+                      }
+                      className="p-1 bg-white border border-slate-200 rounded hover:border-[#5B3B8C] h-14 flex items-center justify-center"
+                      title={a.originalName}
+                    >
+                      <img
+                        src={a.dataUrl || resolveAssetUrl(a.url)}
+                        alt={a.originalName}
+                        className="max-h-full max-w-full object-contain"
+                      />
+                    </button>
+                  ))
+              )}
             </div>
           </div>
         </div>

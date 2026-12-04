@@ -55,27 +55,7 @@ export default function CreateDocumentPage() {
                   language: 'hi',
                   label: 'Page 1 · Hindi (हिन्दी)',
                   backgroundColor: '#FFFFFF',
-                  elements: [
-                    {
-                      id: 'blank-hi-title',
-                      type: 'text',
-                      semanticRole: 'title',
-                      x: 56,
-                      y: 56,
-                      w: 682,
-                      h: 48,
-                      zIndex: 2,
-                      text: title.trim() || 'शीर्षक यहाँ लिखें',
-                      html: `<div style="font-weight:700;">${title.trim() || 'शीर्षक यहाँ लिखें'}</div>`,
-                      style: {
-                        fontFamily: "'Noto Sans Devanagari', sans-serif",
-                        fontSize: 22,
-                        fontWeight: '700',
-                        color: '#0F172A',
-                        textAlign: 'left',
-                      },
-                    },
-                  ],
+                  elements: [],
                 },
                 {
                   id: 'page-en-2',
@@ -83,27 +63,7 @@ export default function CreateDocumentPage() {
                   language: 'en',
                   label: 'Page 2 · English',
                   backgroundColor: '#FFFFFF',
-                  elements: [
-                    {
-                      id: 'blank-en-title',
-                      type: 'text',
-                      semanticRole: 'title',
-                      x: 56,
-                      y: 56,
-                      w: 682,
-                      h: 48,
-                      zIndex: 2,
-                      text: title.trim() || 'Document Title',
-                      html: `<div style="font-weight:700;">${title.trim() || 'Document Title'}</div>`,
-                      style: {
-                        fontFamily: "'Plus Jakarta Sans', sans-serif",
-                        fontSize: 22,
-                        fontWeight: '700',
-                        color: '#0F172A',
-                        textAlign: 'left',
-                      },
-                    },
-                  ],
+                  elements: [],
                 },
               ]
             : [
@@ -113,32 +73,7 @@ export default function CreateDocumentPage() {
                   language: languageMode,
                   label: languageMode === 'hi' ? 'Page 1 · Hindi (हिन्दी)' : 'Page 1 · English',
                   backgroundColor: '#FFFFFF',
-                  elements: [
-                    {
-                      id: 'blank-title',
-                      type: 'text',
-                      semanticRole: 'title',
-                      x: 56,
-                      y: 56,
-                      w: 682,
-                      h: 48,
-                      zIndex: 2,
-                      text: title.trim() || (languageMode === 'hi' ? 'नया दस्तावेज़' : 'New Document'),
-                      html: `<div style="font-weight:700;">${
-                        title.trim() || (languageMode === 'hi' ? 'नया दस्तावेज़' : 'New Document')
-                      }</div>`,
-                      style: {
-                        fontFamily:
-                          languageMode === 'hi'
-                            ? "'Noto Sans Devanagari', sans-serif"
-                            : "'Plus Jakarta Sans', sans-serif",
-                        fontSize: 22,
-                        fontWeight: '700',
-                        color: '#0F172A',
-                        textAlign: 'left',
-                      },
-                    },
-                  ],
+                  elements: [],
                 },
               ];
 
@@ -154,7 +89,7 @@ export default function CreateDocumentPage() {
             size: pageSize,
             orientation,
             margins: { top: 15, right: 15, bottom: 15, left: 15 },
-            showPageNumbers: true,
+            showPageNumbers: false,
           },
         });
         navigate(`/editor/${doc.id}`);
