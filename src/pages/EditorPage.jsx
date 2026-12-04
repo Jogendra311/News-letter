@@ -27,6 +27,7 @@ import {
   EyeOff,
   Copy,
   Shapes,
+  Printer,
 } from 'lucide-react';
 import {
   loadDocumentForEdit,
@@ -137,6 +138,12 @@ export default function EditorPage() {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
         e.preventDefault();
         dispatch(saveEditorDocument({ createVersionSnapshot: true, changeSummary: 'Manual save' }));
+        return;
+      }
+
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'p') {
+        e.preventDefault();
+        setPreviewModalMode('export');
         return;
       }
 
@@ -631,6 +638,16 @@ export default function EditorPage() {
           >
             <Eye size={13} />
             <span>Preview</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setPreviewModalMode('export')}
+            className="btn btn-sm btn-outline-secondary d-flex align-items-center gap-1 text-xs whitespace-nowrap"
+            title="Print Document (Ctrl+P)"
+          >
+            <Printer size={13} />
+            <span>Print</span>
           </button>
 
           <button
