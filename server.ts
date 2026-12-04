@@ -1403,7 +1403,14 @@ async function startServer() {
     }
     const scope = String(req.body?.scope || req.query.scope || 'all');
     const renderedPageDataUrls = Array.isArray(req.body?.renderedPages) ? req.body.renderedPages : undefined;
-    const pdfBuffer = await generatePdfBuffer(doc, scope, renderedPageDataUrls);
+    let pdfBuffer: Buffer;
+    try {
+      pdfBuffer = await generatePdfBuffer(doc, scope, renderedPageDataUrls);
+    } catch (error) {
+      console.error('PDF generation failed:', error);
+      res.status(500).json({ error: 'PDF generation failed. Please try again.' });
+      return;
+    }
     appendAudit('document', doc.id, 'export_pdf', { scope }, req);
     saveDatabase(db);
 

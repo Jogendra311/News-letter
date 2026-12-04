@@ -1,6 +1,6 @@
 import React, { useRef, useState } from 'react';
 import { X, Printer, Download, FileText, Globe } from 'lucide-react';
-import { toPng } from 'html-to-image';
+import { toJpeg } from 'html-to-image';
 import { documentsApi } from '../../api/client';
 import { DocumentPageRenderer } from '../renderer/DocumentPageRenderer';
 
@@ -15,9 +15,37 @@ function triggerDownload(blob, filename) {
   URL.revokeObjectURL(url);
 }
 
+async function getPdfExportErrorMessage(error) {
+  if (error?.response?.status === 413) {
+    return 'PDF export is too large. Try exporting fewer pages or reducing image content.';
+  }
+
+  const responseData = error?.response?.data;
+  if (responseData instanceof Blob) {
+    const responseText = await responseData.text();
+    if (responseText) {
+      try {
+        const body = JSON.parse(responseText);
+        if (typeof body.error === 'string') return body.error;
+      } catch {
+        if (responseText.includes('too large') || responseText.includes('entity.too.large')) {
+          return 'PDF export is too large. Try exporting fewer pages or reducing image content.';
+        }
+      }
+    }
+  }
+
+  if (typeof error === 'string' && error.trim()) return error;
+  if (typeof error?.message === 'string' && error.message.trim()) return error.message;
+  if (error instanceof Event) return 'A document element could not be rendered for PDF export.';
+  if (typeof error?.name === 'string' && error.name.trim()) return `${error.name}: PDF export failed.`;
+  return 'PDF export failed. Please try again.';
+}
+
 export default function PreviewAndExportModal({ open, doc, initialMode = 'preview', onClose }) {
   const [scope, setScope] = useState('all'); // 'all' | 'hi' | 'en'
   const [exporting, setExporting] = useState('');
+  const [exportError, setExportError] = useState('');
   const pageNodeRefs = useRef([]);
 
   if (!open || !doc) return null;
@@ -31,13 +59,15 @@ export default function PreviewAndExportModal({ open, doc, initialMode = 'previe
 
   const handleExportPdf = async () => {
     setExporting('pdf');
+    setExportError('');
     try {
       const renderedPages = [];
       for (let i = 0; i < pagesToShow.length; i++) {
         const node = pageNodeRefs.current[i];
         if (node) {
-          const dataUrl = await toPng(node, {
-            pixelRatio: 2,
+          const dataUrl = await toJpeg(node, {
+            pixelRatio: 1.25,
+            quality: 0.8,
             backgroundColor: pagesToShow[i].backgroundColor || '#FFFFFF',
           });
           renderedPages.push(dataUrl);
@@ -45,6 +75,9 @@ export default function PreviewAndExportModal({ open, doc, initialMode = 'previe
       }
       const blob = await documentsApi.exportPdf(doc.id, { scope, renderedPages });
       triggerDownload(blob, `${doc.title || 'document'}.pdf`);
+    } catch (error) {
+      console.error('PDF export failed:', error);
+      setExportError(await getPdfExportErrorMessage(error));
     } finally {
       setExporting('');
     }
@@ -147,6 +180,12 @@ export default function PreviewAndExportModal({ open, doc, initialMode = 'previe
                 <Globe size={13} />
                 <span>HTML</span>
               </button>
+
+              {exportError && (
+                <p className="w-full m-0 text-sm text-red-600" role="alert">
+                  {exportError}
+                </p>
+              )}
 
               <button
                 type="button"

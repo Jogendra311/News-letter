@@ -22,6 +22,8 @@ export function sanitizeRichHtml(html) {
   return String(html)
     .replace(/<(script|iframe|object|embed|style|link|meta)[^>]*>[\s\S]*?<\/\1>/gi, '')
     .replace(/<(script|iframe|object|embed|style|link|meta)[^>]*\/?>/gi, '')
+    .replace(/<\/?[a-z][\w.-]*:[a-z][\w.-]*(?:\s[^>]*)?>/gi, '')
+    .replace(/\s[a-z][\w.-]*:[a-z][\w.-]*\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, '')
     .replace(/\son\w+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, '')
     .replace(/(href|src)\s*=\s*("|\')\s*(javascript|vbscript):[^"']*\2/gi, '$1="#"');
 }
