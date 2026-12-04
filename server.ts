@@ -30,7 +30,14 @@ import {
   LanguageMode,
   PageConfiguration,
 } from './src/shared/templateDefinitions.ts';
-import { resolveEffectsCss, resolveShapeBorderRadius } from './src/shared/styleHelpers.js';
+import {
+  buildRoundedPolygonPath,
+  parseCornerRadius,
+  resolveBackdropCss,
+  resolveEffectsCss,
+  resolveFillCss,
+  resolveShapeBorderRadius,
+} from './src/shared/styleHelpers.js';
 
 dotenv.config();
 
@@ -571,24 +578,24 @@ ${pagesMarkup}
 </html>`;
 }
 
-function svgShapePolygon(sides: number, offsetDeg = -90): string {
-  const pts: string[] = [];
+function svgShapePolygonPts(sides: number, offsetDeg = -90): Array<[number, number]> {
+  const pts: Array<[number, number]> = [];
   for (let i = 0; i < sides; i++) {
     const a = ((offsetDeg + (360 / sides) * i) * Math.PI) / 180;
-    pts.push(`${(50 + 46 * Math.cos(a)).toFixed(2)},${(50 + 46 * Math.sin(a)).toFixed(2)}`);
+    pts.push([Number((50 + 46 * Math.cos(a)).toFixed(2)), Number((50 + 46 * Math.sin(a)).toFixed(2))]);
   }
-  return pts.join(' ');
+  return pts;
 }
 
-function svgStarPoints(count: number, outerR: number, innerR: number): string {
-  const pts: string[] = [];
+function svgStarPts(count: number, outerR: number, innerR: number): Array<[number, number]> {
+  const pts: Array<[number, number]> = [];
   const total = count * 2;
   for (let i = 0; i < total; i++) {
     const r = i % 2 === 0 ? outerR : innerR;
     const a = ((-90 + (360 / total) * i) * Math.PI) / 180;
-    pts.push(`${(50 + r * Math.cos(a)).toFixed(2)},${(50 + r * Math.sin(a)).toFixed(2)}`);
+    pts.push([Number((50 + r * Math.cos(a)).toFixed(2)), Number((50 + r * Math.sin(a)).toFixed(2))]);
   }
-  return pts.join(' ');
+  return pts;
 }
 
 function renderShapeHtml(el: DocumentElement, base: string): string {
@@ -601,7 +608,10 @@ function renderShapeHtml(el: DocumentElement, base: string): string {
   const blend = s.mixBlendMode && s.mixBlendMode !== 'normal' ? `mix-blend-mode:${escapeHtml(s.mixBlendMode)};` : '';
   const baseWithTransform = `${base.replace(/transform:[^;]+;/, '')}${transformCss}${op}${blend}`;
   const effects = resolveEffectsCss(s);
-  const resolvedRadius = escapeHtml(resolveShapeBorderRadius(kind, s));
+  const rawRadius = resolveShapeBorderRadius(kind, s);
+  const resolvedRadius = escapeHtml(rawRadius);
+  const parsedCorner = parseCornerRadius(rawRadius);
+  const cornerPx = Math.max(parsedCorner.tl, parsedCorner.tr, parsedCorner.br, parsedCorner.bl);
 
   const isNone = s.fillType === 'none' || s.backgroundColor === 'transparent';
   const isGrad = s.fillType === 'gradient' || (!s.fillType && Boolean(s.backgroundGradient));
@@ -612,21 +622,32 @@ function renderShapeHtml(el: DocumentElement, base: string): string {
   const strokeW = Number(s.borderWidth ?? (kind === 'circle-ring' ? 6 : 0));
   const strokeCol = escapeHtml(s.borderColor || '#3B1E66');
   const strokeStyle = escapeHtml(s.borderStyle || 'solid');
+  const backdropCss = resolveBackdropCss(s);
+  const backdropStyle = backdropCss ? `background:${escapeHtml(backdropCss)};` : '';
+  const padPx = Number(s.padding ?? 0);
+  const padStyle = padPx ? `padding:${padPx}px;` : '';
   const boxShadowCss = effects.boxShadow ? `box-shadow:${effects.boxShadow};` : '';
   const blurFilterCss = effects.layerBlurFilter ? `filter:${effects.layerBlurFilter};` : '';
-  const borderCss = strokeW ? `border:${strokeW}px ${strokeStyle} ${strokeCol};box-sizing:border-box;` : '';
+  const borderCss = strokeW ? `border:${strokeW}px ${strokeStyle} ${strokeCol};box-sizing:border-box;` : 'box-sizing:border-box;';
 
   if (kind === 'diagonal-stripes-teal' || kind === 'diagonal-stripes-gray') {
     const fallback = kind === 'diagonal-stripes-teal' ? '#B9E5E3' : '#CBD5E1';
-    const col = s.backgroundColor && s.backgroundColor !== '#6E479E' ? escapeHtml(s.backgroundColor) : fallback;
+    const col = s.backgroundColor && s.backgroundColor !== 'transparent' ? escapeHtml(s.backgroundColor) : fallback;
     const w = kind === 'diagonal-stripes-teal' ? 6 : 5;
     const gap = kind === 'diagonal-stripes-teal' ? 15 : 14;
-    return `<div style="${baseWithTransform}border-radius:${resolvedRadius};overflow:hidden;${borderCss}${boxShadowCss}${blurFilterCss}background-image:repeating-linear-gradient(-38deg,${col} 0px,${col} ${w}px,transparent ${w}px,transparent ${gap}px);"></div>`;
+    const patternBg = isNone
+      ? ''
+      : `background-image:repeating-linear-gradient(-38deg,${col} 0px,${col} ${w}px,transparent ${w}px,transparent ${gap}px);`;
+    return `<div style="${baseWithTransform}${backdropStyle}${padStyle}border-radius:${resolvedRadius};overflow:hidden;${borderCss}${boxShadowCss}${blurFilterCss}"><div style="width:100%;height:100%;${patternBg}"></div></div>`;
   }
 
   if (kind === 'dot-grid') {
     const pid = `dg_${escapeHtml(el.id)}`;
-    return `<div style="${baseWithTransform}border-radius:${resolvedRadius};overflow:hidden;${borderCss}${boxShadowCss}${blurFilterCss}"><svg width="100%" height="100%" style="display:block;"><defs><pattern id="${pid}" width="14" height="14" patternUnits="userSpaceOnUse"><circle cx="4" cy="4" r="2.2" fill="${fillCol}"/></pattern></defs><rect width="100%" height="100%" fill="url(#${pid})"/></svg></div>`;
+    const dotCol = s.backgroundColor && s.backgroundColor !== 'transparent' ? escapeHtml(s.backgroundColor) : '#6E479E';
+    const inner = isNone
+      ? ''
+      : `<svg width="100%" height="100%" style="display:block;"><defs><pattern id="${pid}" width="14" height="14" patternUnits="userSpaceOnUse"><circle cx="4" cy="4" r="2.2" fill="${dotCol}"/></pattern></defs><rect width="100%" height="100%" fill="url(#${pid})"/></svg>`;
+    return `<div style="${baseWithTransform}${backdropStyle}${padStyle}border-radius:${resolvedRadius};overflow:hidden;${borderCss}${boxShadowCss}${blurFilterCss}">${inner}</div>`;
   }
 
   if (kind === 'line' || el.type === 'divider') {
@@ -638,47 +659,62 @@ function renderShapeHtml(el: DocumentElement, base: string): string {
     return `<div style="${baseWithTransform}background:${bg};border-radius:${resolvedRadius};${boxShadowCss}${blurFilterCss}"></div>`;
   }
 
-  if (kind === 'rect' || kind === 'rounded-rect' || kind === 'pill' || kind === 'circle' || kind === 'circle-ring') {
+  if (kind === 'rect' || kind === 'rectangle' || kind === 'rounded-rect' || kind === 'pill' || kind === 'circle' || kind === 'circle-ring') {
     const bg = isNone
       ? 'transparent'
       : isGrad
       ? escapeHtml(s.backgroundGradient || `linear-gradient(${gradAngle}deg,${gradStart},${gradEnd})`)
       : fillCol;
     const effStroke = kind === 'circle-ring' ? Math.max(2, strokeW) : strokeW;
-    const border = effStroke ? `border:${effStroke}px ${strokeStyle} ${strokeCol};box-sizing:border-box;` : '';
+    const border = effStroke ? `border:${effStroke}px ${strokeStyle} ${strokeCol};box-sizing:border-box;` : 'box-sizing:border-box;';
     return `<div style="${baseWithTransform}background:${bg};${border}border-radius:${resolvedRadius};${boxShadowCss}${blurFilterCss}"></div>`;
   }
 
   const gid = `sg_${escapeHtml(el.id)}`;
   const svgFill = isNone ? 'none' : isGrad ? `url(#${gid})` : fillCol;
   const dash = strokeStyle === 'dashed' ? '6 4' : strokeStyle === 'dotted' ? '2 3' : '';
-  const strokeAttrs = `stroke="${strokeW ? strokeCol : 'none'}" stroke-width="${strokeW}" ${dash ? `stroke-dasharray="${dash}"` : ''} stroke-linejoin="round"`;
+  const strokeAttrs = `stroke="${strokeW ? strokeCol : 'none'}" stroke-width="${strokeW}" ${dash ? `stroke-dasharray="${dash}"` : ''} stroke-linejoin="round" vector-effect="non-scaling-stroke"`;
   const svgFilterCss = effects.svgFilter ? `filter:${effects.svgFilter};` : '';
   const hasRadiusClip = Boolean(s.borderRadius && s.borderRadius !== '0px');
-  const svgClipStyle = hasRadiusClip ? `display:block;overflow:hidden;border-radius:${resolvedRadius};` : 'display:block;overflow:visible;';
+  const shouldClipBox = Boolean(backdropCss) || (hasRadiusClip && kind === 'ribbon-wave');
+  const boxW = el.w || 120;
+  const boxH = el.h || 120;
+  const rVb = Math.min(24, (cornerPx / Math.max(24, Math.min(boxW, boxH))) * 100);
+  const svgClipStyle = shouldClipBox ? `display:block;overflow:hidden;border-radius:${resolvedRadius};` : 'display:block;overflow:visible;';
+  const outerRadius = shouldClipBox ? `border-radius:${resolvedRadius};` : '';
+  const outerOverflow = shouldClipBox ? 'overflow:hidden;' : 'overflow:visible;';
+
+  const renderPoly = (pts: Array<[number, number]>) =>
+    `<path d="${buildRoundedPolygonPath(pts, cornerPx, boxW, boxH)}" fill="${svgFill}" ${strokeAttrs}/>`;
 
   let bodySvg = '';
-  if (kind === 'triangle') bodySvg = `<polygon points="50,4 96,94 4,94" fill="${svgFill}" ${strokeAttrs}/>`;
-  else if (kind === 'diamond') bodySvg = `<polygon points="50,4 96,50 50,96 4,50" fill="${svgFill}" ${strokeAttrs}/>`;
-  else if (kind === 'pentagon') bodySvg = `<polygon points="${svgShapePolygon(5)}" fill="${svgFill}" ${strokeAttrs}/>`;
-  else if (kind === 'hexagon') bodySvg = `<polygon points="${svgShapePolygon(6, 0)}" fill="${svgFill}" ${strokeAttrs}/>`;
-  else if (kind === 'star') bodySvg = `<polygon points="${svgStarPoints(5, 47, 20)}" fill="${svgFill}" ${strokeAttrs}/>`;
-  else if (kind === 'seal-burst') bodySvg = `<polygon points="${svgStarPoints(12, 47, 36)}" fill="${svgFill}" ${strokeAttrs}/>`;
-  else if (kind === 'arrow') bodySvg = `<polygon points="4,34 62,34 62,12 96,50 62,88 62,66 4,66" fill="${svgFill}" ${strokeAttrs}/>`;
-  else if (kind === 'double-arrow') bodySvg = `<polygon points="4,50 28,16 28,36 72,36 72,16 96,50 72,84 72,64 28,64 28,84" fill="${svgFill}" ${strokeAttrs}/>`;
-  else if (kind === 'chevron') bodySvg = `<polygon points="4,10 74,10 96,50 74,90 4,90 26,50" fill="${svgFill}" ${strokeAttrs}/>`;
+  if (kind === 'triangle') bodySvg = renderPoly([[50, 4], [96, 94], [4, 94]]);
+  else if (kind === 'diamond') bodySvg = renderPoly([[50, 4], [96, 50], [50, 96], [4, 50]]);
+  else if (kind === 'pentagon') bodySvg = renderPoly(svgShapePolygonPts(5));
+  else if (kind === 'hexagon') bodySvg = renderPoly(svgShapePolygonPts(6, 0));
+  else if (kind === 'star') bodySvg = renderPoly(svgStarPts(5, 47, 20));
+  else if (kind === 'seal-burst') bodySvg = renderPoly(svgStarPts(12, 47, 36));
+  else if (kind === 'arrow') bodySvg = renderPoly([[4, 34], [62, 34], [62, 12], [96, 50], [62, 88], [62, 66], [4, 66]]);
+  else if (kind === 'double-arrow') bodySvg = renderPoly([[4, 50], [28, 16], [28, 36], [72, 36], [72, 16], [96, 50], [72, 84], [72, 64], [28, 64], [28, 84]]);
+  else if (kind === 'chevron') bodySvg = renderPoly([[4, 10], [74, 10], [96, 50], [74, 90], [4, 90], [26, 50]]);
   else if (kind === 'ribbon-wave') bodySvg = `<path d="M 0,18 Q 25,0 50,18 T 100,18 L 100,82 Q 75,100 50,82 T 0,82 Z" fill="${svgFill}" ${strokeAttrs}/>`;
-  else if (kind === 'arch') bodySvg = `<path d="M 4,96 L 4,50 A 46,46 0 0 1 96,50 L 96,96 Z" fill="${svgFill}" ${strokeAttrs}/>`;
-  else if (kind === 'corner-bracket') {
+  else if (kind === 'arch') {
+    const c = Math.min(18, rVb);
+    const d = c > 0.5
+      ? `M 4,${(96 - c).toFixed(2)} L 4,50 A 46,46 0 0 1 96,50 L 96,${(96 - c).toFixed(2)} Q 96,96 ${(96 - c).toFixed(2)},96 L ${(4 + c).toFixed(2)},96 Q 4,96 4,${(96 - c).toFixed(2)} Z`
+      : 'M 4,96 L 4,50 A 46,46 0 0 1 96,50 L 96,96 Z';
+    bodySvg = `<path d="${d}" fill="${svgFill}" ${strokeAttrs}/>`;
+  } else if (kind === 'corner-bracket') {
     const col = strokeW ? strokeCol : fillCol === 'none' ? '#6E479E' : fillCol;
-    bodySvg = `<g fill="none" stroke="${col}" stroke-width="${Math.max(4, strokeW || 5)}"><path d="M4,28 L4,4 L28,4"/><path d="M72,4 L96,4 L96,28"/><path d="M4,72 L4,96 L28,96"/><path d="M72,96 L96,96 L96,72"/></g>`;
+    const c = Math.min(18, rVb);
+    bodySvg = `<g fill="none" stroke="${col}" stroke-width="${Math.max(4, strokeW || 5)}" stroke-linecap="${c > 0.5 ? 'round' : 'square'}" stroke-linejoin="${c > 0.5 ? 'round' : 'miter'}" ${dash ? `stroke-dasharray="${dash}"` : ''}><path d="${c > 0.5 ? `M 4,28 L 4,${4 + c} Q 4,4 ${4 + c},4 L 28,4` : 'M 4,28 L 4,4 L 28,4'}" vector-effect="non-scaling-stroke"/><path d="${c > 0.5 ? `M 72,4 L ${96 - c},4 Q 96,4 96,${4 + c} L 96,28` : 'M 72,4 L 96,4 L 96,28'}" vector-effect="non-scaling-stroke"/><path d="${c > 0.5 ? `M 4,72 L 4,${96 - c} Q 4,96 ${4 + c},96 L 28,96` : 'M 4,72 L 4,96 L 28,96'}" vector-effect="non-scaling-stroke"/><path d="${c > 0.5 ? `M 72,96 L ${96 - c},96 Q 96,96 96,${96 - c} L 96,72` : 'M 72,96 L 96,96 L 96,72'}" vector-effect="non-scaling-stroke"/></g>`;
   } else if (kind === 'callout-bubble') {
-    bodySvg = `<path d="M 10,8 H 90 A 6,6 0 0 1 96,14 V 72 A 6,6 0 0 1 90,78 H 42 L 22,96 L 26,78 H 10 A 6,6 0 0 1 4,72 V 14 A 6,6 0 0 1 10,8 Z" fill="${svgFill}" ${strokeAttrs}/>`;
+    bodySvg = renderPoly([[4, 8], [96, 8], [96, 78], [42, 78], [22, 96], [26, 78], [4, 78]]);
   } else {
     bodySvg = `<rect x="0" y="0" width="100" height="100" fill="${svgFill}" ${strokeAttrs}/>`;
   }
 
-  return `<div style="${baseWithTransform}${svgFilterCss}"><svg viewBox="0 0 100 100" preserveAspectRatio="none" width="100%" height="100%" style="${svgClipStyle}"><defs><linearGradient id="${gid}" x1="0%" y1="0%" x2="100%" y2="0%"><stop offset="0%" stop-color="${gradStart}"/><stop offset="100%" stop-color="${gradEnd}"/></linearGradient></defs>${bodySvg}</svg></div>`;
+  return `<div style="${baseWithTransform}${backdropStyle}${padStyle}${outerRadius}${outerOverflow}box-sizing:border-box;${svgFilterCss}"><svg viewBox="0 0 100 100" preserveAspectRatio="none" width="100%" height="100%" style="${svgClipStyle}"><defs><linearGradient id="${gid}" x1="0%" y1="0%" x2="100%" y2="0%"><stop offset="0%" stop-color="${gradStart}"/><stop offset="100%" stop-color="${gradEnd}"/></linearGradient></defs>${bodySvg}</svg></div>`;
 }
 
 function renderElementHtml(el: DocumentElement): string {
@@ -703,13 +739,25 @@ function renderElementHtml(el: DocumentElement): string {
     return `<div style="${base}${bg}${rad}${pad}${bdr}${boxShadowCss}${blurFilterCss}${op}${blend}font-family:${s.fontFamily || 'sans-serif'};font-size:${s.fontSize || 13}px;font-weight:${s.fontWeight || '400'};color:${s.color || '#1e293b'};text-align:${s.textAlign || 'left'};line-height:${s.lineHeight || 1.5};">${content}</div>`;
   }
   if (el.type === 'stat-cards' && el.cards) {
+    const hasCustomFill = Boolean(s.fillType || s.backgroundColor || s.backgroundGradient);
+    const ribbonFill = resolveFillCss(s, '#8B5BB0');
+    const ribbonBg = !hasCustomFill
+      ? 'linear-gradient(90deg,#8B5BB0 0%,#D96497 55%,#8D5DB2 100%)'
+      : ribbonFill.isNone
+      ? 'transparent'
+      : escapeHtml(ribbonFill.backgroundCss);
+    const ribbonRadius =
+      s.borderRadius !== undefined && s.borderRadius !== '' ? escapeHtml(s.borderRadius) : '34px';
+    const ribbonBorder = s.borderWidth
+      ? `border:${Number(s.borderWidth)}px ${escapeHtml(s.borderStyle || 'solid')} ${escapeHtml(s.borderColor || '#9E82C4')};box-sizing:border-box;`
+      : '';
     const cards = el.cards
       .map(
         (c) =>
           `<div style="flex:1;background:#fff;border:1.5px solid #9e82c4;border-radius:16px;padding:12px 8px;text-align:center;"><div style="font-size:12px;color:#334155;">${escapeHtml(c.label)}</div><div style="font-size:22px;font-weight:700;color:#1e293b;margin-top:4px;">${escapeHtml(c.value)}</div></div>`
       )
       .join('');
-    return `<div style="${base}${op}${blend}${blurFilterCss}${boxShadowCss}display:flex;gap:12px;align-items:center;padding:12px;background:${s.backgroundGradient || '#8B5BB0'};border-radius:18px;">${cards}</div>`;
+    return `<div style="${base}${op}${blend}${blurFilterCss}display:flex;align-items:center;"><div style="position:absolute;inset:14px 4px;border-radius:${ribbonRadius};background:${ribbonBg};${ribbonBorder}opacity:0.92;${boxShadowCss}"></div><div style="position:relative;z-index:2;width:100%;display:flex;gap:12px;padding:0 14px;">${cards}</div></div>`;
   }
   if (el.type === 'table' && el.rows) {
     const rad = s.borderRadius ? `border-radius:${escapeHtml(s.borderRadius)};overflow:hidden;` : '';
@@ -734,10 +782,19 @@ function renderElementHtml(el: DocumentElement): string {
       if (found?.dataUrl) imgSrc = found.dataUrl;
     }
     if (imgSrc.startsWith('data:image/') || imgSrc.startsWith('http://') || imgSrc.startsWith('https://')) {
-      const border = el.type === 'logo-card'
-        ? `background:#fff;border:${s.borderWidth ?? 1.5}px ${escapeHtml(s.borderStyle || 'solid')} ${escapeHtml(s.borderColor || '#9e82c4')};border-radius:${escapeHtml(s.borderRadius || '10px')};padding:${s.padding ?? 8}px;`
-        : `border-radius:${escapeHtml(s.borderRadius || '0px')};overflow:hidden;${s.borderWidth ? `border:${s.borderWidth}px ${escapeHtml(s.borderStyle || 'solid')} ${escapeHtml(s.borderColor || '#cbd5e1')};` : ''}`;
-      return `<div style="${base}${op}${blend}${boxShadowCss}${blurFilterCss}display:flex;align-items:center;justify-content:center;box-sizing:border-box;${border}"><img src="${escapeHtml(imgSrc)}" alt="${escapeHtml(el.alt || 'Asset')}" style="max-width:100%;max-height:100%;object-fit:contain;" /></div>`;
+      const isLogoCard = el.type === 'logo-card';
+      const fill = resolveFillCss(s, isLogoCard ? '#FFFFFF' : 'transparent');
+      const bgCss = fill.isNone ? 'transparent' : escapeHtml(fill.backgroundCss);
+      const bw = Number(s.borderWidth ?? (isLogoCard ? 1.5 : 0));
+      const bc = escapeHtml(s.borderColor || (isLogoCard ? '#9E82C4' : '#CBD5E1'));
+      const bs = escapeHtml(s.borderStyle || 'solid');
+      const pad = Number(s.padding ?? (isLogoCard ? 8 : 0));
+      const rad = escapeHtml(s.borderRadius || (isLogoCard ? '10px' : '0px'));
+      const fit = escapeHtml(s.objectFit || 'contain');
+      const borderCss = bw > 0 ? `border:${bw}px ${bs} ${bc};` : '';
+      const padCss = pad > 0 ? `padding:${pad}px;` : '';
+      const shadowCss = boxShadowCss || (isLogoCard ? 'box-shadow:0 2px 8px rgba(102,69,149,0.08);' : '');
+      return `<div style="${base}${op}${blend}${shadowCss}${blurFilterCss}display:flex;align-items:center;justify-content:center;overflow:hidden;box-sizing:border-box;background:${bgCss};${borderCss}border-radius:${rad};${padCss}"><img src="${escapeHtml(imgSrc)}" alt="${escapeHtml(el.alt || 'Asset')}" style="width:100%;height:100%;object-fit:${fit};display:block;" /></div>`;
     }
     return '';
   }

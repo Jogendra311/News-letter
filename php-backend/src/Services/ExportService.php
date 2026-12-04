@@ -216,13 +216,25 @@ final class ExportService
         }
 
         if ($type === 'stat-cards' && !empty($el['cards'])) {
+            $hasCustomFill = isset($s['fillType']) || isset($s['backgroundColor']) || isset($s['backgroundGradient']);
+            $ribbonFill = $this->resolveFillCss($s, '#8B5BB0');
+            $ribbonBg = !$hasCustomFill
+                ? 'linear-gradient(90deg,#8B5BB0 0%,#D96497 55%,#8D5DB2 100%)'
+                : ($ribbonFill['isNone'] ? 'transparent' : Security::escapeHtml($ribbonFill['backgroundCss']));
+            $ribbonRadius = (isset($s['borderRadius']) && trim((string)$s['borderRadius']) !== '')
+                ? Security::escapeHtml((string)$s['borderRadius'])
+                : '34px';
+            $bw = (float)($s['borderWidth'] ?? 0);
+            $bc = Security::escapeHtml((string)($s['borderColor'] ?? '#9E82C4'));
+            $bs = Security::escapeHtml((string)($s['borderStyle'] ?? 'solid'));
+            $ribbonBorder = $bw > 0 ? "border:{$bw}px {$bs} {$bc};box-sizing:border-box;" : '';
             $cardsHtml = '';
             foreach ($el['cards'] as $c) {
                 $lbl = Security::escapeHtml((string)($c['label'] ?? ''));
                 $val = Security::escapeHtml((string)($c['value'] ?? ''));
                 $cardsHtml .= "<div style=\"flex:1;background:#fff;border:1.5px solid #9a7bc2;border-radius:12px;padding:10px;text-align:center;\"><div style=\"font-size:11px;color:#475569;\">{$lbl}</div><div style=\"font-size:20px;font-weight:700;color:#664595;\">{$val}</div></div>";
             }
-            return "<div style=\"{$basePos}opacity:{$opacity};{$blend}{$effects['boxShadow']}{$effects['blurFilter']}display:flex;gap:12px;align-items:center;\">{$cardsHtml}</div>";
+            return "<div style=\"{$basePos}opacity:{$opacity};{$blend}{$effects['blurFilter']}display:flex;align-items:center;\"><div style=\"position:absolute;inset:14px 4px;border-radius:{$ribbonRadius};background:{$ribbonBg};{$ribbonBorder}opacity:0.92;{$effects['boxShadow']}\"></div><div style=\"position:relative;z-index:2;width:100%;display:flex;gap:12px;padding:0 14px;\">{$cardsHtml}</div></div>";
         }
 
         if ($type === 'table' && !empty($el['rows'])) {
@@ -244,18 +256,63 @@ final class ExportService
                 $fallback = Security::escapeHtml((string)($el['caption'] ?? $el['label'] ?? ''));
                 return $fallback !== '' ? "<div style=\"{$basePos}display:flex;align-items:center;justify-content:center;border:1px solid #cbd5e1;font-size:11px;color:#475569;\">{$fallback}</div>" : '';
             }
+            $isLogoCard = $type === 'logo-card';
+            $fill = $this->resolveFillCss($s, $isLogoCard ? '#FFFFFF' : 'transparent');
+            $bgCss = $fill['isNone'] ? 'transparent' : Security::escapeHtml($fill['backgroundCss']);
             $fit = Security::escapeHtml((string)($s['objectFit'] ?? 'contain'));
             $alt = Security::escapeHtml((string)($el['alt'] ?? $el['caption'] ?? 'Image'));
-            $radius = Security::escapeHtml((string)($s['borderRadius'] ?? '0px'));
+            $radius = Security::escapeHtml((string)($s['borderRadius'] ?? ($isLogoCard ? '10px' : '0px')));
             $srcEsc = Security::escapeHtml($safeSrc);
-            $bw = (int)($s['borderWidth'] ?? ($type === 'logo-card' ? 1.5 : 0));
-            $bc = Security::escapeHtml((string)($s['borderColor'] ?? '#cbd5e1'));
+            $bw = (float)($s['borderWidth'] ?? ($isLogoCard ? 1.5 : 0));
+            $bc = Security::escapeHtml((string)($s['borderColor'] ?? ($isLogoCard ? '#9E82C4' : '#CBD5E1')));
             $bs = Security::escapeHtml((string)($s['borderStyle'] ?? 'solid'));
+            $pad = (int)($s['padding'] ?? ($isLogoCard ? 8 : 0));
             $borderCss = $bw > 0 ? "border:{$bw}px {$bs} {$bc};" : '';
-            return "<div style=\"{$basePos}opacity:{$opacity};{$blend}{$effects['boxShadow']}{$effects['blurFilter']}{$borderCss}overflow:hidden;border-radius:{$radius};\"><img src=\"{$srcEsc}\" alt=\"{$alt}\" style=\"width:100%;height:100%;object-fit:{$fit};display:block;\" /></div>";
+            $padCss = $pad > 0 ? "padding:{$pad}px;" : '';
+            $shadowCss = $effects['boxShadow'] !== '' ? $effects['boxShadow'] : ($isLogoCard ? 'box-shadow:0 2px 8px rgba(102,69,149,0.08);' : '');
+            return "<div style=\"{$basePos}opacity:{$opacity};{$blend}{$shadowCss}{$effects['blurFilter']}display:flex;align-items:center;justify-content:center;overflow:hidden;box-sizing:border-box;background:{$bgCss};{$borderCss}border-radius:{$radius};{$padCss}\"><img src=\"{$srcEsc}\" alt=\"{$alt}\" style=\"width:100%;height:100%;object-fit:{$fit};display:block;\" /></div>";
         }
 
         return '';
+    }
+
+    private function resolveFillCss(array $s, string $fallback = '#6E479E'): array
+    {
+        $fillType = (string)($s['fillType']
+            ?? (!empty($s['backgroundGradient'])
+                ? 'gradient'
+                : (($s['backgroundColor'] ?? '') === 'transparent' || ($fallback === 'transparent' && empty($s['backgroundColor']))
+                    ? 'none'
+                    : 'solid')));
+        $isNone = $fillType === 'none' || (($s['backgroundColor'] ?? '') === 'transparent');
+        $isGradient = $fillType === 'gradient';
+        $start = (string)($s['gradientStart'] ?? '#6E479E');
+        $end = (string)($s['gradientEnd'] ?? '#D96497');
+        $angle = (int)($s['gradientAngle'] ?? 90);
+        $solidColor = $isNone ? 'transparent' : (string)($s['backgroundColor'] ?? $fallback);
+        $bgCss = $isNone
+            ? 'transparent'
+            : ($isGradient
+                ? (string)($s['backgroundGradient'] ?? "linear-gradient({$angle}deg,{$start} 0%,{$end} 100%)")
+                : $solidColor);
+
+        return ['isNone' => $isNone, 'backgroundCss' => $bgCss];
+    }
+
+    private function resolveBackdropCss(array $s): string
+    {
+        $mode = (string)($s['backdropFillType'] ?? ((!empty($s['backdropColor']) && $s['backdropColor'] !== 'transparent') ? 'solid' : 'none'));
+        if ($mode === 'none') {
+            return '';
+        }
+        if ($mode === 'gradient') {
+            $start = Security::escapeHtml((string)($s['backdropGradientStart'] ?? '#F3EFFA'));
+            $end = Security::escapeHtml((string)($s['backdropGradientEnd'] ?? '#E0E7FF'));
+            $angle = (int)($s['backdropGradientAngle'] ?? 135);
+            return "linear-gradient({$angle}deg,{$start} 0%,{$end} 100%)";
+        }
+        $col = (string)($s['backdropColor'] ?? '#FFFFFF');
+        return $col === 'transparent' ? '' : Security::escapeHtml($col);
     }
 
     private function resolveShadowAndBlurCss(array $s): array
@@ -336,23 +393,44 @@ final class ExportService
         $strokeStyle = Security::escapeHtml((string)($s['borderStyle'] ?? 'solid'));
         $borderCss = $strokeW > 0 ? "border:{$strokeW}px {$strokeStyle} {$strokeCol};" : '';
 
-        $rad = in_array($kind, ['circle', 'pill', 'circle-ring'], true)
-            ? ((!empty($s['borderRadius']) && $s['borderRadius'] !== '0px') ? Security::escapeHtml((string)$s['borderRadius']) : '9999px')
-            : Security::escapeHtml((string)($s['borderRadius'] ?? ($kind === 'rounded-rect' ? '14px' : '0px')));
+        $hasExplicitRad = isset($s['borderRadius']) && trim((string)$s['borderRadius']) !== '';
+        $radRaw = $hasExplicitRad
+            ? trim((string)$s['borderRadius'])
+            : (in_array($kind, ['circle', 'pill', 'circle-ring'], true)
+                ? '9999px'
+                : ($kind === 'rounded-rect' ? '14px' : '0px'));
+        $rad = Security::escapeHtml($radRaw);
+        $cornerPx = 0;
+        if (preg_match_all('/-?\d+(?:\.\d+)?/', $radRaw, $radMatches) && !empty($radMatches[0])) {
+            $cornerPx = (int)round(max(array_map('floatval', $radMatches[0])));
+        }
+        $cornerPx = max(0, $cornerPx);
+
+        $backdropCss = $this->resolveBackdropCss($s);
+        $backdropStyle = $backdropCss !== '' ? "background:{$backdropCss};" : '';
+        $padPx = (int)($s['padding'] ?? 0);
+        $padStyle = $padPx > 0 ? "padding:{$padPx}px;" : '';
 
         if ($kind === 'diagonal-stripes-teal' || $kind === 'diagonal-stripes-gray') {
             $fallback = $kind === 'diagonal-stripes-teal' ? '#B9E5E3' : '#CBD5E1';
-            $col = (!empty($s['backgroundColor']) && $s['backgroundColor'] !== '#6E479E')
+            $col = (!empty($s['backgroundColor']) && $s['backgroundColor'] !== 'transparent')
                 ? Security::escapeHtml((string)$s['backgroundColor'])
                 : $fallback;
             $w = $kind === 'diagonal-stripes-teal' ? 6 : 5;
             $gap = $kind === 'diagonal-stripes-teal' ? 15 : 14;
-            return "<div style=\"{$styleBase}border-radius:{$rad};overflow:hidden;{$borderCss}{$effects['boxShadow']}{$effects['blurFilter']}background-image:repeating-linear-gradient(-38deg,{$col} 0px,{$col} {$w}px,transparent {$w}px,transparent {$gap}px);\"></div>";
+            $patternBg = $isNone ? '' : "background-image:repeating-linear-gradient(-38deg,{$col} 0px,{$col} {$w}px,transparent {$w}px,transparent {$gap}px);";
+            return "<div style=\"{$styleBase}{$backdropStyle}{$padStyle}border-radius:{$rad};overflow:hidden;box-sizing:border-box;{$borderCss}{$effects['boxShadow']}{$effects['blurFilter']}\"><div style=\"width:100%;height:100%;{$patternBg}\"></div></div>";
         }
 
         if ($kind === 'dot-grid') {
             $pid = 'dg_' . preg_replace('/[^a-zA-Z0-9_-]/', '', (string)($el['id'] ?? 'shape'));
-            return "<div style=\"{$styleBase}border-radius:{$rad};overflow:hidden;{$borderCss}{$effects['boxShadow']}{$effects['blurFilter']}\"><svg width=\"100%\" height=\"100%\" style=\"display:block;\"><defs><pattern id=\"{$pid}\" width=\"14\" height=\"14\" patternUnits=\"userSpaceOnUse\"><circle cx=\"4\" cy=\"4\" r=\"2.2\" fill=\"{$fillCol}\"/></pattern></defs><rect width=\"100%\" height=\"100%\" fill=\"url(#{$pid})\"/></svg></div>";
+            $dotCol = (!empty($s['backgroundColor']) && $s['backgroundColor'] !== 'transparent')
+                ? Security::escapeHtml((string)$s['backgroundColor'])
+                : '#6E479E';
+            $inner = $isNone
+                ? ''
+                : "<svg width=\"100%\" height=\"100%\" style=\"display:block;\"><defs><pattern id=\"{$pid}\" width=\"14\" height=\"14\" patternUnits=\"userSpaceOnUse\"><circle cx=\"4\" cy=\"4\" r=\"2.2\" fill=\"{$dotCol}\"/></pattern></defs><rect width=\"100%\" height=\"100%\" fill=\"url(#{$pid})\"/></svg>";
+            return "<div style=\"{$styleBase}{$backdropStyle}{$padStyle}border-radius:{$rad};overflow:hidden;box-sizing:border-box;{$borderCss}{$effects['boxShadow']}{$effects['blurFilter']}\">{$inner}</div>";
         }
 
         if ($kind === 'line' || ($el['type'] ?? '') === 'divider') {
@@ -367,7 +445,7 @@ final class ExportService
             return "<div style=\"{$styleBase}background:{$bg};border-radius:{$rad};{$effects['boxShadow']}{$effects['blurFilter']}\"></div>";
         }
 
-        if (in_array($kind, ['rect', 'rounded-rect', 'pill', 'circle', 'circle-ring'], true)) {
+        if (in_array($kind, ['rect', 'rectangle', 'rounded-rect', 'pill', 'circle', 'circle-ring'], true)) {
             $bg = $isNone
                 ? 'transparent'
                 : ($isGrad
@@ -375,7 +453,7 @@ final class ExportService
                     : $fillCol);
             $effStroke = $kind === 'circle-ring' ? max(2, $strokeW) : $strokeW;
             $border = $effStroke > 0 ? "border:{$effStroke}px {$strokeStyle} {$strokeCol};" : '';
-            return "<div style=\"{$styleBase}background:{$bg};{$border}border-radius:{$rad};{$effects['boxShadow']}{$effects['blurFilter']}\"></div>";
+            return "<div style=\"{$styleBase}background:{$bg};{$border}border-radius:{$rad};box-sizing:border-box;{$effects['boxShadow']}{$effects['blurFilter']}\"></div>";
         }
 
         $gid = 'sg_' . preg_replace('/[^a-zA-Z0-9_-]/', '', (string)($el['id'] ?? 'shape'));
@@ -383,51 +461,124 @@ final class ExportService
         $dash = $strokeStyle === 'dashed' ? '6 4' : ($strokeStyle === 'dotted' ? '2 3' : '');
         $strokeAttr = 'stroke="' . ($strokeW > 0 ? $strokeCol : 'none') . "\" stroke-width=\"{$strokeW}\" "
             . ($dash !== '' ? "stroke-dasharray=\"{$dash}\" " : '')
-            . 'stroke-linejoin="round"';
+            . 'stroke-linejoin="round" vector-effect="non-scaling-stroke"';
+
+        $boxW = (float)($el['w'] ?? 120);
+        $boxH = (float)($el['h'] ?? 120);
+        $rVb = min(24.0, ($cornerPx / max(24.0, min($boxW, $boxH))) * 100.0);
+
+        $polyPath = fn(array $pts): string => '<path d="' . $this->svgRoundedPolygonPath($pts, $cornerPx, $boxW, $boxH) . "\" fill=\"{$svgFill}\" {$strokeAttr}/>";
+
+        $archD = $rVb > 0.5
+            ? sprintf('M 4,%.2f L 4,50 A 46,46 0 0 1 96,50 L 96,%.2f Q 96,96 %.2f,96 L %.2f,96 Q 4,96 4,%.2f Z', 96 - min(18, $rVb), 96 - min(18, $rVb), 96 - min(18, $rVb), 4 + min(18, $rVb), 96 - min(18, $rVb))
+            : 'M 4,96 L 4,50 A 46,46 0 0 1 96,50 L 96,96 Z';
+
+        $c = min(18.0, $rVb);
+        $cbStroke = $strokeW > 0 ? $strokeCol : ($fillCol === 'none' ? '#6E479E' : $fillCol);
+        $cbWidth = max(4, $strokeW ?: 5);
+        $cbCap = $c > 0.5 ? 'round' : 'square';
+        $cbJoin = $c > 0.5 ? 'round' : 'miter';
+        $cbPaths = $c > 0.5
+            ? sprintf('<path d="M 4,28 L 4,%.2f Q 4,4 %.2f,4 L 28,4" vector-effect="non-scaling-stroke"/><path d="M 72,4 L %.2f,4 Q 96,4 96,%.2f L 96,28" vector-effect="non-scaling-stroke"/><path d="M 4,72 L 4,%.2f Q 4,96 %.2f,96 L 28,96" vector-effect="non-scaling-stroke"/><path d="M 72,96 L %.2f,96 Q 96,96 96,%.2f L 96,72" vector-effect="non-scaling-stroke"/>', 4 + $c, 4 + $c, 96 - $c, 4 + $c, 96 - $c, 4 + $c, 96 - $c, 96 - $c)
+            : '<path d="M4,28 L4,4 L28,4" vector-effect="non-scaling-stroke"/><path d="M72,4 L96,4 L96,28" vector-effect="non-scaling-stroke"/><path d="M4,72 L4,96 L28,96" vector-effect="non-scaling-stroke"/><path d="M72,96 L96,96 L96,72" vector-effect="non-scaling-stroke"/>';
 
         $body = match ($kind) {
-            'triangle' => "<polygon points=\"50,4 96,94 4,94\" fill=\"{$svgFill}\" {$strokeAttr}/>",
-            'diamond' => "<polygon points=\"50,4 96,50 50,96 4,50\" fill=\"{$svgFill}\" {$strokeAttr}/>",
-            'pentagon' => '<polygon points="' . $this->svgPolygon(5) . "\" fill=\"{$svgFill}\" {$strokeAttr}/>",
-            'hexagon' => '<polygon points="' . $this->svgPolygon(6, 0.0) . "\" fill=\"{$svgFill}\" {$strokeAttr}/>",
-            'star' => '<polygon points="' . $this->svgStar(5, 47.0, 20.0) . "\" fill=\"{$svgFill}\" {$strokeAttr}/>",
-            'seal-burst' => '<polygon points="' . $this->svgStar(12, 47.0, 36.0) . "\" fill=\"{$svgFill}\" {$strokeAttr}/>",
-            'arrow' => "<polygon points=\"4,34 62,34 62,12 96,50 62,88 62,66 4,66\" fill=\"{$svgFill}\" {$strokeAttr}/>",
-            'double-arrow' => "<polygon points=\"4,50 28,16 28,36 72,36 72,16 96,50 72,84 72,64 28,64 28,84\" fill=\"{$svgFill}\" {$strokeAttr}/>",
-            'chevron' => "<polygon points=\"4,10 74,10 96,50 74,90 4,90 26,50\" fill=\"{$svgFill}\" {$strokeAttr}/>",
+            'triangle' => $polyPath([[50, 4], [96, 94], [4, 94]]),
+            'diamond' => $polyPath([[50, 4], [96, 50], [50, 96], [4, 50]]),
+            'pentagon' => $polyPath($this->svgPolygonPts(5)),
+            'hexagon' => $polyPath($this->svgPolygonPts(6, 0.0)),
+            'star' => $polyPath($this->svgStarPts(5, 47.0, 20.0)),
+            'seal-burst' => $polyPath($this->svgStarPts(12, 47.0, 36.0)),
+            'arrow' => $polyPath([[4, 34], [62, 34], [62, 12], [96, 50], [62, 88], [62, 66], [4, 66]]),
+            'double-arrow' => $polyPath([[4, 50], [28, 16], [28, 36], [72, 36], [72, 16], [96, 50], [72, 84], [72, 64], [28, 64], [28, 84]]),
+            'chevron' => $polyPath([[4, 10], [74, 10], [96, 50], [74, 90], [4, 90], [26, 50]]),
             'ribbon-wave' => "<path d=\"M 0,18 Q 25,0 50,18 T 100,18 L 100,82 Q 75,100 50,82 T 0,82 Z\" fill=\"{$svgFill}\" {$strokeAttr}/>",
-            'arch' => "<path d=\"M 4,96 L 4,50 A 46,46 0 0 1 96,50 L 96,96 Z\" fill=\"{$svgFill}\" {$strokeAttr}/>",
-            'corner-bracket' => '<g fill="none" stroke="' . ($strokeW > 0 ? $strokeCol : ($fillCol === 'none' ? '#6E479E' : $fillCol)) . '" stroke-width="' . max(4, $strokeW ?: 5) . '"><path d="M4,28 L4,4 L28,4"/><path d="M72,4 L96,4 L96,28"/><path d="M4,72 L4,96 L28,96"/><path d="M72,96 L96,96 L96,72"/></g>',
-            'callout-bubble' => "<path d=\"M 10,8 H 90 A 6,6 0 0 1 96,14 V 72 A 6,6 0 0 1 90,78 H 42 L 22,96 L 26,78 H 10 A 6,6 0 0 1 4,72 V 14 A 6,6 0 0 1 10,8 Z\" fill=\"{$svgFill}\" {$strokeAttr}/>",
+            'arch' => "<path d=\"{$archD}\" fill=\"{$svgFill}\" {$strokeAttr}/>",
+            'corner-bracket' => "<g fill=\"none\" stroke=\"{$cbStroke}\" stroke-width=\"{$cbWidth}\" stroke-linecap=\"{$cbCap}\" stroke-linejoin=\"{$cbJoin}\"" . ($dash !== '' ? " stroke-dasharray=\"{$dash}\"" : '') . ">{$cbPaths}</g>",
+            'callout-bubble' => $polyPath([[4, 8], [96, 8], [96, 78], [42, 78], [22, 96], [26, 78], [4, 78]]),
             default => "<rect x=\"0\" y=\"0\" width=\"100\" height=\"100\" fill=\"{$svgFill}\" {$strokeAttr}/>",
         };
 
         $hasRadiusClip = !empty($s['borderRadius']) && $s['borderRadius'] !== '0px';
-        $svgClipStyle = $hasRadiusClip ? "display:block;overflow:hidden;border-radius:{$rad};" : 'display:block;overflow:visible;';
+        $shouldClipBox = ($backdropCss !== '') || ($hasRadiusClip && $kind === 'ribbon-wave');
+        $svgClipStyle = $shouldClipBox ? "display:block;overflow:hidden;border-radius:{$rad};" : 'display:block;overflow:visible;';
+        $outerRadius = $shouldClipBox ? "border-radius:{$rad};" : '';
+        $outerOverflow = $shouldClipBox ? 'overflow:hidden;' : 'overflow:visible;';
 
-        return "<div style=\"{$styleBase}{$effects['svgFilter']}\"><svg viewBox=\"0 0 100 100\" preserveAspectRatio=\"none\" width=\"100%\" height=\"100%\" style=\"{$svgClipStyle}\"><defs><linearGradient id=\"{$gid}\" x1=\"0%\" y1=\"0%\" x2=\"100%\" y2=\"0%\"><stop offset=\"0%\" stop-color=\"{$gradStart}\"/><stop offset=\"100%\" stop-color=\"{$gradEnd}\"/></linearGradient></defs>{$body}</svg></div>";
+        return "<div style=\"{$styleBase}{$backdropStyle}{$padStyle}{$outerRadius}{$outerOverflow}box-sizing:border-box;{$effects['svgFilter']}\"><svg viewBox=\"0 0 100 100\" preserveAspectRatio=\"none\" width=\"100%\" height=\"100%\" style=\"{$svgClipStyle}\"><defs><linearGradient id=\"{$gid}\" x1=\"0%\" y1=\"0%\" x2=\"100%\" y2=\"0%\"><stop offset=\"0%\" stop-color=\"{$gradStart}\"/><stop offset=\"100%\" stop-color=\"{$gradEnd}\"/></linearGradient></defs>{$body}</svg></div>";
     }
 
-    private function svgPolygon(int $sides, float $offsetDeg = -90.0): string
+    private function svgPolygonPts(int $sides, float $offsetDeg = -90.0): array
     {
         $pts = [];
         for ($i = 0; $i < $sides; $i++) {
             $a = deg2rad($offsetDeg + (360.0 / $sides) * $i);
-            $pts[] = sprintf('%.2f,%.2f', 50 + 46 * cos($a), 50 + 46 * sin($a));
+            $pts[] = [round(50 + 46 * cos($a), 2), round(50 + 46 * sin($a), 2)];
         }
-        return implode(' ', $pts);
+        return $pts;
     }
 
-    private function svgStar(int $count, float $outerR, float $innerR): string
+    private function svgStarPts(int $count, float $outerR, float $innerR): array
     {
         $pts = [];
         $total = $count * 2;
         for ($i = 0; $i < $total; $i++) {
             $r = ($i % 2 === 0) ? $outerR : $innerR;
             $a = deg2rad(-90.0 + (360.0 / $total) * $i);
-            $pts[] = sprintf('%.2f,%.2f', 50 + $r * cos($a), 50 + $r * sin($a));
+            $pts[] = [round(50 + $r * cos($a), 2), round(50 + $r * sin($a), 2)];
         }
-        return implode(' ', $pts);
+        return $pts;
+    }
+
+    private function svgRoundedPolygonPath(array $points, float $radiusPx, float $boxW, float $boxH): string
+    {
+        $n = count($points);
+        if ($n < 3) {
+            return '';
+        }
+        if ($radiusPx <= 0) {
+            $d = "M {$points[0][0]},{$points[0][1]}";
+            for ($i = 1; $i < $n; $i++) {
+                $d .= " L {$points[$i][0]},{$points[$i][1]}";
+            }
+            return $d . ' Z';
+        }
+        $refSize = max(24.0, min($boxW ?: 120.0, $boxH ?: 120.0));
+        $rVb = min(28.0, ($radiusPx / $refSize) * 100.0);
+        $segs = [];
+        for ($i = 0; $i < $n; $i++) {
+            $prev = $points[($i - 1 + $n) % $n];
+            $curr = $points[$i];
+            $next = $points[($i + 1) % $n];
+            $v1x = $prev[0] - $curr[0];
+            $v1y = $prev[1] - $curr[1];
+            $len1 = hypot($v1x, $v1y);
+            $v2x = $next[0] - $curr[0];
+            $v2y = $next[1] - $curr[1];
+            $len2 = hypot($v2x, $v2y);
+            if ($len1 < 0.001 || $len2 < 0.001) {
+                $segs[] = ['start' => $curr, 'ctrl' => $curr, 'end' => $curr, 'sharp' => true];
+                continue;
+            }
+            $d = min($rVb, $len1 * 0.44, $len2 * 0.44);
+            $segs[] = [
+                'start' => [round($curr[0] + ($v1x / $len1) * $d, 2), round($curr[1] + ($v1y / $len1) * $d, 2)],
+                'ctrl' => $curr,
+                'end' => [round($curr[0] + ($v2x / $len2) * $d, 2), round($curr[1] + ($v2y / $len2) * $d, 2)],
+                'sharp' => false,
+            ];
+        }
+        $parts = ["M {$segs[0]['start'][0]},{$segs[0]['start'][1]}"];
+        foreach ($segs as $i => $seg) {
+            if ($i > 0) {
+                $parts[] = "L {$seg['start'][0]},{$seg['start'][1]}";
+            }
+            if (!$seg['sharp']) {
+                $parts[] = "Q {$seg['ctrl'][0]},{$seg['ctrl'][1]} {$seg['end'][0]},{$seg['end'][1]}";
+            }
+        }
+        $parts[] = 'Z';
+        return implode(' ', $parts);
     }
 
     private function resolveSafeImageDataUrl(string $src): string

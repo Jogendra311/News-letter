@@ -1,24 +1,30 @@
 import React, { useId } from 'react';
-import { resolveEffectsCss, resolveShapeBorderRadius } from '../../shared/styleHelpers';
+import {
+  buildRoundedPolygonPath,
+  parseCornerRadius,
+  resolveBackdropCss,
+  resolveEffectsCss,
+  resolveShapeBorderRadius,
+} from '../../shared/styleHelpers';
 
-function buildPolygonPoints(sides, cx = 50, cy = 50, rx = 46, ry = 46, offsetDeg = -90) {
+function buildPolygonPtsArray(sides, cx = 50, cy = 50, rx = 46, ry = 46, offsetDeg = -90) {
   const pts = [];
   for (let i = 0; i < sides; i++) {
     const angle = ((offsetDeg + (360 / sides) * i) * Math.PI) / 180;
-    pts.push(`${(cx + rx * Math.cos(angle)).toFixed(2)},${(cy + ry * Math.sin(angle)).toFixed(2)}`);
+    pts.push([Number((cx + rx * Math.cos(angle)).toFixed(2)), Number((cy + ry * Math.sin(angle)).toFixed(2))]);
   }
-  return pts.join(' ');
+  return pts;
 }
 
-function buildStarPoints(pointsCount = 5, outerR = 46, innerR = 20, cx = 50, cy = 50) {
+function buildStarPtsArray(pointsCount = 5, outerR = 46, innerR = 20, cx = 50, cy = 50) {
   const pts = [];
   const total = pointsCount * 2;
   for (let i = 0; i < total; i++) {
     const r = i % 2 === 0 ? outerR : innerR;
     const angle = ((-90 + (360 / total) * i) * Math.PI) / 180;
-    pts.push(`${(cx + r * Math.cos(angle)).toFixed(2)},${(cy + r * Math.sin(angle)).toFixed(2)}`);
+    pts.push([Number((cx + r * Math.cos(angle)).toFixed(2)), Number((cy + r * Math.sin(angle)).toFixed(2))]);
   }
-  return pts.join(' ');
+  return pts;
 }
 
 function getStrokeDash(borderStyle, strokeW) {
@@ -48,17 +54,22 @@ export function ShapeVisual({ element }) {
   const gradEnd = s.gradientEnd || '#D96497';
   const gradAngle = Number(s.gradientAngle ?? 90);
   const svgFill = isGradient ? `url(#${gradId})` : fillColor;
+  const backdropCss = resolveBackdropCss(s);
+  const padPx = Number(s.padding ?? 0);
 
   const strokeWidth = Number(s.borderWidth ?? (kind === 'circle-ring' ? 6 : 0));
   const strokeColor = s.borderColor || '#3B1E66';
   const strokeStyle = s.borderStyle || 'solid';
   const strokeDash = getStrokeDash(strokeStyle, Math.max(1, strokeWidth));
   const resolvedRadius = resolveShapeBorderRadius(kind, s);
+  const parsedCorner = parseCornerRadius(resolvedRadius);
+  const cornerPx = Math.max(parsedCorner.tl, parsedCorner.tr, parsedCorner.br, parsedCorner.bl);
 
-  // Diagonal stripes & dot grid patterns (supports borderRadius, border, shadow, blur, blendMode)
+  // Diagonal stripes & dot grid patterns (supports backdrop, borderRadius, border, shadow, blur, blendMode)
   if (kind === 'diagonal-stripes-teal' || kind === 'diagonal-stripes-gray') {
     const defaultCol = kind === 'diagonal-stripes-teal' ? '#B9E5E3' : '#CBD5E1';
-    const stripeColor = s.backgroundColor && s.backgroundColor !== '#6E479E' ? s.backgroundColor : defaultCol;
+    const stripeColor =
+      s.backgroundColor && s.backgroundColor !== 'transparent' ? s.backgroundColor : defaultCol;
     const stripeWidth = kind === 'diagonal-stripes-teal' ? 6 : 5;
     const stripeGap = kind === 'diagonal-stripes-teal' ? 15 : 14;
     return (
@@ -69,15 +80,26 @@ export function ShapeVisual({ element }) {
           opacity,
           transform: flipTransform,
           mixBlendMode: blendMode,
+          background: backdropCss,
+          padding: padPx ? `${padPx}px` : undefined,
           borderRadius: resolvedRadius,
           border: strokeWidth ? `${strokeWidth}px ${strokeStyle} ${strokeColor}` : undefined,
           boxShadow: effects.boxShadow,
           filter: effects.layerBlurFilter,
           overflow: 'hidden',
           boxSizing: 'border-box',
-          backgroundImage: `repeating-linear-gradient(-38deg, ${stripeColor} 0px, ${stripeColor} ${stripeWidth}px, transparent ${stripeWidth}px, transparent ${stripeGap}px)`,
         }}
-      />
+      >
+        <div
+          style={{
+            width: '100%',
+            height: '100%',
+            backgroundImage: isNone
+              ? undefined
+              : `repeating-linear-gradient(-38deg, ${stripeColor} 0px, ${stripeColor} ${stripeWidth}px, transparent ${stripeWidth}px, transparent ${stripeGap}px)`,
+          }}
+        />
+      </div>
     );
   }
 
@@ -91,6 +113,8 @@ export function ShapeVisual({ element }) {
           opacity,
           transform: flipTransform,
           mixBlendMode: blendMode,
+          background: backdropCss,
+          padding: padPx ? `${padPx}px` : undefined,
           borderRadius: resolvedRadius,
           border: strokeWidth ? `${strokeWidth}px ${strokeStyle} ${strokeColor}` : undefined,
           boxShadow: effects.boxShadow,
@@ -99,14 +123,16 @@ export function ShapeVisual({ element }) {
           boxSizing: 'border-box',
         }}
       >
-        <svg width="100%" height="100%" style={{ display: 'block' }}>
-          <defs>
-            <pattern id={dotId} width="14" height="14" patternUnits="userSpaceOnUse">
-              <circle cx="4" cy="4" r="2.2" fill={dotColor} />
-            </pattern>
-          </defs>
-          <rect width="100%" height="100%" fill={`url(#${dotId})`} />
-        </svg>
+        {!isNone && (
+          <svg width="100%" height="100%" style={{ display: 'block' }}>
+            <defs>
+              <pattern id={dotId} width="14" height="14" patternUnits="userSpaceOnUse">
+                <circle cx="4" cy="4" r="2.2" fill={dotColor} />
+              </pattern>
+            </defs>
+            <rect width="100%" height="100%" fill={`url(#${dotId})`} />
+          </svg>
+        )}
       </div>
     );
   }
@@ -156,7 +182,7 @@ export function ShapeVisual({ element }) {
   }
 
   // Basic CSS box shapes (Rectangle, Rounded Rect, Pill, Circle)
-  if (kind === 'rect' || kind === 'rounded-rect' || kind === 'pill' || kind === 'circle') {
+  if (kind === 'rect' || kind === 'rectangle' || kind === 'rounded-rect' || kind === 'pill' || kind === 'circle') {
     const bgCss = isNone
       ? 'transparent'
       : isGradient
@@ -212,6 +238,21 @@ export function ShapeVisual({ element }) {
   const x2 = 50 + Math.sin(radAngle) * 50;
   const y2 = 50 - Math.cos(radAngle) * 50;
   const hasRadiusClip = Boolean(s.borderRadius && s.borderRadius !== '0px');
+  const shouldClipBox = Boolean(backdropCss) || (hasRadiusClip && kind === 'ribbon-wave');
+  const boxW = element.w || 120;
+  const boxH = element.h || 120;
+  const rVb = Math.min(24, (cornerPx / Math.max(24, Math.min(boxW, boxH))) * 100);
+  const strokeShared = {
+    stroke: strokeWidth ? strokeColor : 'none',
+    strokeWidth,
+    strokeDasharray: strokeDash,
+    strokeLinejoin: 'round',
+    vectorEffect: 'non-scaling-stroke',
+  };
+
+  const renderPoly = (pts) => (
+    <path d={buildRoundedPolygonPath(pts, cornerPx, boxW, boxH)} fill={svgFill} {...strokeShared} />
+  );
 
   const svgNode = (
     <svg
@@ -221,8 +262,8 @@ export function ShapeVisual({ element }) {
       height="100%"
       style={{
         display: 'block',
-        overflow: hasRadiusClip ? 'hidden' : 'visible',
-        borderRadius: hasRadiusClip ? s.borderRadius : undefined,
+        overflow: shouldClipBox ? 'hidden' : 'visible',
+        borderRadius: shouldClipBox ? resolvedRadius : undefined,
       }}
     >
       <defs>
@@ -232,151 +273,58 @@ export function ShapeVisual({ element }) {
         </linearGradient>
       </defs>
 
-      {kind === 'triangle' && (
-        <polygon
-          points="50,4 96,94 4,94"
-          fill={svgFill}
-          stroke={strokeWidth ? strokeColor : 'none'}
-          strokeWidth={strokeWidth}
-          strokeDasharray={strokeDash}
-          strokeLinejoin="round"
-        />
-      )}
-
-      {kind === 'diamond' && (
-        <polygon
-          points="50,4 96,50 50,96 4,50"
-          fill={svgFill}
-          stroke={strokeWidth ? strokeColor : 'none'}
-          strokeWidth={strokeWidth}
-          strokeDasharray={strokeDash}
-          strokeLinejoin="round"
-        />
-      )}
-
-      {kind === 'pentagon' && (
-        <polygon
-          points={buildPolygonPoints(5)}
-          fill={svgFill}
-          stroke={strokeWidth ? strokeColor : 'none'}
-          strokeWidth={strokeWidth}
-          strokeDasharray={strokeDash}
-          strokeLinejoin="round"
-        />
-      )}
-
-      {kind === 'hexagon' && (
-        <polygon
-          points={buildPolygonPoints(6, 50, 50, 46, 46, 0)}
-          fill={svgFill}
-          stroke={strokeWidth ? strokeColor : 'none'}
-          strokeWidth={strokeWidth}
-          strokeDasharray={strokeDash}
-          strokeLinejoin="round"
-        />
-      )}
-
-      {kind === 'star' && (
-        <polygon
-          points={buildStarPoints(5, 47, 20)}
-          fill={svgFill}
-          stroke={strokeWidth ? strokeColor : 'none'}
-          strokeWidth={strokeWidth}
-          strokeDasharray={strokeDash}
-          strokeLinejoin="round"
-        />
-      )}
-
-      {kind === 'seal-burst' && (
-        <polygon
-          points={buildStarPoints(12, 47, 36)}
-          fill={svgFill}
-          stroke={strokeWidth ? strokeColor : 'none'}
-          strokeWidth={strokeWidth}
-          strokeDasharray={strokeDash}
-          strokeLinejoin="round"
-        />
-      )}
-
-      {kind === 'arrow' && (
-        <polygon
-          points="4,34 62,34 62,12 96,50 62,88 62,66 4,66"
-          fill={svgFill}
-          stroke={strokeWidth ? strokeColor : 'none'}
-          strokeWidth={strokeWidth}
-          strokeDasharray={strokeDash}
-          strokeLinejoin="round"
-        />
-      )}
-
-      {kind === 'double-arrow' && (
-        <polygon
-          points="4,50 28,16 28,36 72,36 72,16 96,50 72,84 72,64 28,64 28,84"
-          fill={svgFill}
-          stroke={strokeWidth ? strokeColor : 'none'}
-          strokeWidth={strokeWidth}
-          strokeDasharray={strokeDash}
-          strokeLinejoin="round"
-        />
-      )}
-
-      {kind === 'chevron' && (
-        <polygon
-          points="4,10 74,10 96,50 74,90 4,90 26,50"
-          fill={svgFill}
-          stroke={strokeWidth ? strokeColor : 'none'}
-          strokeWidth={strokeWidth}
-          strokeDasharray={strokeDash}
-          strokeLinejoin="round"
-        />
-      )}
+      {kind === 'triangle' && renderPoly([[50, 4], [96, 94], [4, 94]])}
+      {kind === 'diamond' && renderPoly([[50, 4], [96, 50], [50, 96], [4, 50]])}
+      {kind === 'pentagon' && renderPoly(buildPolygonPtsArray(5))}
+      {kind === 'hexagon' && renderPoly(buildPolygonPtsArray(6, 50, 50, 46, 46, 0))}
+      {kind === 'star' && renderPoly(buildStarPtsArray(5, 47, 20))}
+      {kind === 'seal-burst' && renderPoly(buildStarPtsArray(12, 47, 36))}
+      {kind === 'arrow' && renderPoly([[4, 34], [62, 34], [62, 12], [96, 50], [62, 88], [62, 66], [4, 66]])}
+      {kind === 'double-arrow' &&
+        renderPoly([[4, 50], [28, 16], [28, 36], [72, 36], [72, 16], [96, 50], [72, 84], [72, 64], [28, 64], [28, 84]])}
+      {kind === 'chevron' && renderPoly([[4, 10], [74, 10], [96, 50], [74, 90], [4, 90], [26, 50]])}
 
       {kind === 'ribbon-wave' && (
         <path
           d="M 0,18 Q 25,0 50,18 T 100,18 L 100,82 Q 75,100 50,82 T 0,82 Z"
           fill={svgFill}
-          stroke={strokeWidth ? strokeColor : 'none'}
-          strokeWidth={strokeWidth}
-          strokeDasharray={strokeDash}
+          {...strokeShared}
         />
       )}
 
       {kind === 'arch' && (
         <path
-          d="M 4,96 L 4,50 A 46,46 0 0 1 96,50 L 96,96 Z"
+          d={
+            rVb > 0.5
+              ? `M 4,${(96 - Math.min(18, rVb)).toFixed(2)} L 4,50 A 46,46 0 0 1 96,50 L 96,${(96 - Math.min(18, rVb)).toFixed(2)} Q 96,96 ${(96 - Math.min(18, rVb)).toFixed(2)},96 L ${(4 + Math.min(18, rVb)).toFixed(2)},96 Q 4,96 4,${(96 - Math.min(18, rVb)).toFixed(2)} Z`
+              : 'M 4,96 L 4,50 A 46,46 0 0 1 96,50 L 96,96 Z'
+          }
           fill={svgFill}
-          stroke={strokeWidth ? strokeColor : 'none'}
-          strokeWidth={strokeWidth}
-          strokeDasharray={strokeDash}
-          strokeLinejoin="round"
+          {...strokeShared}
         />
       )}
 
-      {kind === 'corner-bracket' && (
-        <g
-          fill="none"
-          stroke={strokeWidth ? strokeColor : fillColor === 'none' ? '#6E479E' : fillColor}
-          strokeWidth={Math.max(4, strokeWidth || 5)}
-          strokeLinecap="square"
-          strokeDasharray={strokeDash}
-        >
-          <path d="M 4,28 L 4,4 L 28,4" />
-          <path d="M 72,4 L 96,4 L 96,28" />
-          <path d="M 4,72 L 4,96 L 28,96" />
-          <path d="M 72,96 L 96,96 L 96,72" />
-        </g>
-      )}
+      {kind === 'corner-bracket' && (() => {
+        const c = Math.min(18, rVb);
+        return (
+          <g
+            fill="none"
+            stroke={strokeWidth ? strokeColor : fillColor === 'none' ? '#6E479E' : fillColor}
+            strokeWidth={Math.max(4, strokeWidth || 5)}
+            strokeLinecap={c > 0.5 ? 'round' : 'square'}
+            strokeLinejoin={c > 0.5 ? 'round' : 'miter'}
+            strokeDasharray={strokeDash}
+          >
+            <path d={c > 0.5 ? `M 4,28 L 4,${4 + c} Q 4,4 ${4 + c},4 L 28,4` : 'M 4,28 L 4,4 L 28,4'} vectorEffect="non-scaling-stroke" />
+            <path d={c > 0.5 ? `M 72,4 L ${96 - c},4 Q 96,4 96,${4 + c} L 96,28` : 'M 72,4 L 96,4 L 96,28'} vectorEffect="non-scaling-stroke" />
+            <path d={c > 0.5 ? `M 4,72 L 4,${96 - c} Q 4,96 ${4 + c},96 L 28,96` : 'M 4,72 L 4,96 L 28,96'} vectorEffect="non-scaling-stroke" />
+            <path d={c > 0.5 ? `M 72,96 L ${96 - c},96 Q 96,96 96,${96 - c} L 96,72` : 'M 72,96 L 96,96 L 96,72'} vectorEffect="non-scaling-stroke" />
+          </g>
+        );
+      })()}
 
-      {kind === 'callout-bubble' && (
-        <path
-          d="M 10,8 H 90 A 6,6 0 0 1 96,14 V 72 A 6,6 0 0 1 90,78 H 42 L 22,96 L 26,78 H 10 A 6,6 0 0 1 4,72 V 14 A 6,6 0 0 1 10,8 Z"
-          fill={svgFill}
-          stroke={strokeWidth ? strokeColor : 'none'}
-          strokeWidth={strokeWidth}
-          strokeDasharray={strokeDash}
-          strokeLinejoin="round"
-        />
-      )}
+      {kind === 'callout-bubble' &&
+        renderPoly([[4, 8], [96, 8], [96, 78], [42, 78], [22, 96], [26, 78], [4, 78]])}
     </svg>
   );
 
@@ -389,6 +337,11 @@ export function ShapeVisual({ element }) {
         transform: flipTransform,
         filter: effects.svgFilter,
         mixBlendMode: blendMode,
+        background: backdropCss,
+        padding: padPx ? `${padPx}px` : undefined,
+        borderRadius: shouldClipBox ? resolvedRadius : undefined,
+        overflow: shouldClipBox ? 'hidden' : 'visible',
+        boxSizing: 'border-box',
       }}
     >
       {svgNode}

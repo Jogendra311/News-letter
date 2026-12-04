@@ -1,6 +1,6 @@
 import React from 'react';
 import { resolveAssetUrl } from '../../api/client';
-import { resolveEffectsCss } from '../../shared/styleHelpers';
+import { resolveEffectsCss, resolveFillCss } from '../../shared/styleHelpers';
 import { BrandVector, StatCardIcon } from './BrandVectors';
 import { ShapeVisual } from './ShapeVisual';
 
@@ -41,20 +41,20 @@ export function StaticElementVisual({ element }) {
   if (element.type === 'image' || element.type === 'logo-card') {
     const src = element.src || '';
     const isVector = src.startsWith('svg:');
-    const cardStyle =
-      element.type === 'logo-card'
-        ? {
-            backgroundColor: s.backgroundColor || '#FFFFFF',
-            border: `${s.borderWidth ?? 1.5}px ${s.borderStyle || 'solid'} ${s.borderColor || '#9E82C4'}`,
-            borderRadius: s.borderRadius || '10px',
-            padding: `${s.padding ?? 8}px`,
-            boxShadow: effects.boxShadow || '0 2px 8px rgba(102, 69, 149, 0.08)',
-          }
-        : {
-            borderRadius: s.borderRadius || '0px',
-            border: s.borderWidth ? `${s.borderWidth}px ${s.borderStyle || 'solid'} ${s.borderColor || '#CBD5E1'}` : undefined,
-            boxShadow: effects.boxShadow,
-          };
+    const isLogoCard = element.type === 'logo-card';
+    const fill = resolveFillCss(s, isLogoCard ? '#FFFFFF' : 'transparent');
+    const bw = s.borderWidth ?? (isLogoCard ? 1.5 : 0);
+    const bc = s.borderColor || (isLogoCard ? '#9E82C4' : '#CBD5E1');
+    const bs = s.borderStyle || 'solid';
+    const pad = s.padding ?? (isLogoCard ? 8 : 0);
+    const cardStyle = {
+      background: fill.isNone ? 'transparent' : fill.backgroundCss,
+      border: bw > 0 ? `${bw}px ${bs} ${bc}` : undefined,
+      borderRadius: s.borderRadius || (isLogoCard ? '10px' : '0px'),
+      padding: pad > 0 ? `${pad}px` : undefined,
+      boxShadow:
+        effects.boxShadow || (isLogoCard ? '0 2px 8px rgba(102, 69, 149, 0.08)' : undefined),
+    };
 
     return (
       <div
@@ -79,7 +79,7 @@ export function StaticElementVisual({ element }) {
             src={resolveAssetUrl(src)}
             alt={element.alt || 'Document asset'}
             referrerPolicy="no-referrer"
-            style={{ width: '100%', height: '100%', objectFit: 'contain' }}
+            style={{ width: '100%', height: '100%', objectFit: s.objectFit || 'contain' }}
           />
         ) : (
           <div className="text-xs text-slate-400">No Image</div>
@@ -90,6 +90,19 @@ export function StaticElementVisual({ element }) {
 
   if (element.type === 'stat-cards') {
     const cards = element.cards || [];
+    const hasCustomFill = Boolean(s.fillType || s.backgroundColor || s.backgroundGradient);
+    const ribbonFill = resolveFillCss(s, '#8B5BB0');
+    const ribbonBg = !hasCustomFill
+      ? 'linear-gradient(90deg, #8B5BB0 0%, #D96497 55%, #8D5DB2 100%)'
+      : ribbonFill.isNone
+      ? 'transparent'
+      : ribbonFill.backgroundCss;
+    const ribbonRadius =
+      s.borderRadius !== undefined && s.borderRadius !== '' ? s.borderRadius : '34px';
+    const ribbonBorder = s.borderWidth
+      ? `${s.borderWidth}px ${s.borderStyle || 'solid'} ${s.borderColor || '#9E82C4'}`
+      : undefined;
+
     return (
       <div
         style={{
@@ -108,8 +121,10 @@ export function StaticElementVisual({ element }) {
           style={{
             position: 'absolute',
             inset: '14px 4px',
-            borderRadius: '34px',
-            background: s.backgroundGradient || 'linear-gradient(90deg, #8B5BB0 0%, #D96497 55%, #8D5DB2 100%)',
+            borderRadius: ribbonRadius,
+            background: ribbonBg,
+            border: ribbonBorder,
+            boxSizing: 'border-box',
             opacity: 0.92,
             boxShadow: effects.boxShadow,
           }}

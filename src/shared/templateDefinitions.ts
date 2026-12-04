@@ -22,6 +22,12 @@ export interface ElementStyle {
   gradientStart?: string;
   gradientEnd?: string;
   gradientAngle?: number;
+  backdropFillType?: 'none' | 'solid' | 'gradient';
+  backdropColor?: string;
+  backdropGradientStart?: string;
+  backdropGradientEnd?: string;
+  backdropGradientAngle?: number;
+  objectFit?: 'contain' | 'cover' | 'fill';
   textAlign?: 'left' | 'center' | 'right' | 'justify';
   lineHeight?: number;
   letterSpacing?: number;
@@ -49,6 +55,7 @@ export interface ElementStyle {
 
 export type ShapeKind =
   | 'rect'
+  | 'rectangle'
   | 'rounded-rect'
   | 'pill'
   | 'circle'

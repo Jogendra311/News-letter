@@ -3727,6 +3727,68 @@
   },
   "auditLogs": [
     {
+      "auditLogId": 45,
+      "entityType": "document",
+      "entityId": "0f98fdc6-8380-44b1-8cbc-d17a9d552edc",
+      "action": "delete",
+      "details": {},
+      "clientIp": "127.0.0.1",
+      "createdAt": "2026-12-04T09:17:52.529Z"
+    },
+    {
+      "auditLogId": 44,
+      "entityType": "document",
+      "entityId": "0f98fdc6-8380-44b1-8cbc-d17a9d552edc",
+      "action": "export_html",
+      "details": {
+        "scope": "all"
+      },
+      "clientIp": "127.0.0.1",
+      "createdAt": "2026-12-04T09:17:52.515Z"
+    },
+    {
+      "auditLogId": 43,
+      "entityType": "document",
+      "entityId": "0f98fdc6-8380-44b1-8cbc-d17a9d552edc",
+      "action": "create",
+      "details": {
+        "title": "Corner Radius Verification"
+      },
+      "clientIp": "127.0.0.1",
+      "createdAt": "2026-12-04T09:17:52.485Z"
+    },
+    {
+      "auditLogId": 42,
+      "entityType": "document",
+      "entityId": "be931211-8dba-41ab-a428-81eead66b72a",
+      "action": "delete",
+      "details": {},
+      "clientIp": "127.0.0.1",
+      "createdAt": "2026-12-04T08:54:38.452Z"
+    },
+    {
+      "auditLogId": 41,
+      "entityType": "document",
+      "entityId": "be931211-8dba-41ab-a428-81eead66b72a",
+      "action": "export_html",
+      "details": {
+        "scope": "all"
+      },
+      "clientIp": "127.0.0.1",
+      "createdAt": "2026-12-04T08:54:38.436Z"
+    },
+    {
+      "auditLogId": 40,
+      "entityType": "document",
+      "entityId": "be931211-8dba-41ab-a428-81eead66b72a",
+      "action": "create",
+      "details": {
+        "title": "Shape & Graphic Border/Bg Verification"
+      },
+      "clientIp": "127.0.0.1",
+      "createdAt": "2026-12-04T08:54:38.410Z"
+    },
+    {
       "auditLogId": 39,
       "entityType": "document",
       "entityId": "b63724e7-c658-4f3f-80fd-5647ad9b30c1",
@@ -4140,6 +4202,6 @@
       "createdAt": "2026-12-03T05:59:57.924Z"
     }
   ],
-  "nextVersionSeq": 12,
-  "nextAuditSeq": 40
+  "nextVersionSeq": 14,
+  "nextAuditSeq": 46
 }

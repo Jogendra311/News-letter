@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Bold,
   Italic,
@@ -81,6 +81,13 @@ export default function PropertiesPanel({
   const [linkInput, setLinkInput] = useState('');
   const [showLinkBox, setShowLinkBox] = useState(false);
   const [independentCorners, setIndependentCorners] = useState(false);
+  const [radiusDraft, setRadiusDraft] = useState(null);
+  const [cornerDrafts, setCornerDrafts] = useState({});
+
+  useEffect(() => {
+    setRadiusDraft(null);
+    setCornerDrafts({});
+  }, [selectedElement?.id, selectedElement?.style?.borderRadius]);
 
   const execFormat = (cmd, val = null) => {
     document.execCommand(cmd, false, val);
@@ -206,13 +213,60 @@ export default function PropertiesPanel({
   const isTextLike = el.type === 'text' || el.type === 'header' || el.type === 'footer';
   const isShapeLike = el.type === 'shape' || el.type === 'divider';
   const isImageLike = el.type === 'image' || el.type === 'logo-card';
+  const isStatCards = el.type === 'stat-cards';
   const isLine = el.type === 'divider' || el.shapeKind === 'line';
+  const rawShapeKind = el.shapeKind || (el.type === 'divider' ? 'line' : 'rect');
+  const activeShapeKind = rawShapeKind === 'rectangle' ? 'rect' : rawShapeKind;
+  const isCssBoxShape = ['rect', 'rounded-rect', 'pill', 'circle', 'circle-ring', 'line'].includes(activeShapeKind);
+  const supportsBackdropFill = isShapeLike && !isLine && !isCssBoxShape;
   const isBilingualMultiPage = (doc.editableContent?.pages?.length || 0) > 1;
-  const fillMode = s.fillType || (s.backgroundGradient ? 'gradient' : s.backgroundColor === 'transparent' ? 'none' : 'solid');
+
+  const defaultSolidFill = isImageLike
+    ? '#FFFFFF'
+    : activeShapeKind === 'diagonal-stripes-teal'
+    ? '#0D9488'
+    : activeShapeKind === 'diagonal-stripes-gray'
+    ? '#94A3B8'
+    : '#6E479E';
+
+  const fillMode = s.fillType
+    ? s.fillType
+    : s.backgroundGradient
+    ? 'gradient'
+    : s.backgroundColor === 'transparent'
+    ? 'none'
+    : el.type === 'image' && !s.backgroundColor
+    ? 'none'
+    : isStatCards && !s.backgroundColor
+    ? 'gradient'
+    : 'solid';
+
+  const backdropMode =
+    s.backdropFillType ||
+    (s.backdropColor && s.backdropColor !== 'transparent' ? 'solid' : 'none');
+
+  const effectiveBorderWidth =
+    s.borderWidth ?? (el.type === 'logo-card' ? 1.5 : activeShapeKind === 'circle-ring' ? 6 : 0);
+  const effectiveBorderColor =
+    s.borderColor || (el.type === 'logo-card' ? '#9E82C4' : isImageLike ? '#CBD5E1' : '#3B1E66');
 
   const updateStyle = (patch) => onUpdateElement(el.id, { style: patch }, true);
 
-  const cornerInfo = parseCornerRadius(s.borderRadius);
+  const defaultBorderRadiusStr =
+    activeShapeKind === 'circle' || activeShapeKind === 'circle-ring' || activeShapeKind === 'pill'
+      ? '9999px'
+      : activeShapeKind === 'rounded-rect'
+      ? '14px'
+      : isStatCards
+      ? '34px'
+      : el.type === 'logo-card'
+      ? '10px'
+      : '0px';
+  const effectiveBorderRadiusStr =
+    s.borderRadius !== undefined && s.borderRadius !== null && String(s.borderRadius).trim() !== ''
+      ? String(s.borderRadius).trim()
+      : defaultBorderRadiusStr;
+  const cornerInfo = parseCornerRadius(effectiveBorderRadiusStr);
   const showIndependentCorners = independentCorners || cornerInfo.isMixed;
 
   const activeShadowPreset = s.shadowPreset || (s.shadow ? 'medium' : 'none');
@@ -517,7 +571,12 @@ export default function PropertiesPanel({
         {!isLine && (
           <div className="space-y-1.5 pt-1">
             <div className="flex items-center justify-between">
-              <label className="text-xs font-semibold text-slate-700 mb-0">Corner Radius</label>
+              <label className="text-xs font-semibold text-slate-700 mb-0">
+                Corner Radius{' '}
+                <span className="text-[10px] font-normal text-slate-400 font-mono-tabular">
+                  ({cornerInfo.isMixed ? effectiveBorderRadiusStr : `${cornerInfo.uniform}px`})
+                </span>
+              </label>
               <button
                 type="button"
                 title="Toggle Independent Corners (TL, TR, BR, BL)"
@@ -539,30 +598,64 @@ export default function PropertiesPanel({
             </div>
 
             {!showIndependentCorners ? (
-              <div className="flex items-center gap-1.5">
-                <input
-                  type="number"
-                  min={0}
-                  max={9999}
-                  className="form-control form-control-sm font-mono-tabular text-xs"
-                  style={{ width: '74px' }}
-                  value={cornerInfo.uniform}
-                  onChange={(e) => updateStyle({ borderRadius: `${Math.max(0, Number(e.target.value) || 0)}px` })}
-                />
-                <div className="flex flex-1 gap-1">
-                  {RADIUS_PRESETS.map((p) => (
-                    <button
-                      key={p.label}
-                      type="button"
-                      onClick={() => updateStyle({ borderRadius: p.value })}
-                      className={`btn btn-sm py-0.5 px-1 flex-1 text-[10px] ${
-                        (s.borderRadius || '0px') === p.value ? 'btn-dark' : 'btn-outline-secondary'
-                      }`}
-                    >
-                      {p.label}
-                    </button>
-                  ))}
+              <div className="space-y-1.5">
+                <div className="flex items-center gap-1.5">
+                  <input
+                    type="number"
+                    min={0}
+                    max={9999}
+                    className="form-control form-control-sm font-mono-tabular text-xs"
+                    style={{ width: '74px' }}
+                    value={radiusDraft !== null ? radiusDraft : String(cornerInfo.uniform)}
+                    onChange={(e) => {
+                      const raw = e.target.value;
+                      setRadiusDraft(raw);
+                      if (raw !== '' && !Number.isNaN(Number(raw))) {
+                        updateStyle({ borderRadius: `${Math.max(0, Math.round(Number(raw)))}px` });
+                      }
+                    }}
+                    onBlur={() => {
+                      if (radiusDraft === '') {
+                        updateStyle({ borderRadius: '0px' });
+                      }
+                      setRadiusDraft(null);
+                    }}
+                  />
+                  <div className="flex flex-1 gap-1">
+                    {RADIUS_PRESETS.map((p) => {
+                      const isActive =
+                        effectiveBorderRadiusStr === p.value ||
+                        (p.value === '9999px' && cornerInfo.uniform >= 999);
+                      return (
+                        <button
+                          key={p.label}
+                          type="button"
+                          onClick={() => {
+                            setRadiusDraft(null);
+                            updateStyle({ borderRadius: p.value });
+                          }}
+                          className={`btn btn-sm py-0.5 px-1 flex-1 text-[10px] ${
+                            isActive ? 'btn-dark' : 'btn-outline-secondary'
+                          }`}
+                        >
+                          {p.label}
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
+                <input
+                  type="range"
+                  min={0}
+                  max={100}
+                  step={1}
+                  className="form-range"
+                  value={Math.min(100, cornerInfo.uniform)}
+                  onChange={(e) => {
+                    setRadiusDraft(null);
+                    updateStyle({ borderRadius: `${Math.max(0, Number(e.target.value) || 0)}px` });
+                  }}
+                />
               </div>
             ) : (
               <div className="grid grid-cols-4 gap-1.5">
@@ -579,17 +672,40 @@ export default function PropertiesPanel({
                       min={0}
                       max={9999}
                       className="form-control form-control-sm px-1 font-mono-tabular text-xs"
-                      value={c.val}
+                      value={cornerDrafts[c.key] !== undefined ? cornerDrafts[c.key] : String(c.val)}
                       onChange={(e) => {
-                        const next = {
-                          tl: cornerInfo.tl,
-                          tr: cornerInfo.tr,
-                          br: cornerInfo.br,
-                          bl: cornerInfo.bl,
-                          [c.key]: Math.max(0, Number(e.target.value) || 0),
-                        };
-                        updateStyle({
-                          borderRadius: formatCornerRadius(next.tl, next.tr, next.br, next.bl),
+                        const raw = e.target.value;
+                        setCornerDrafts((prev) => ({ ...prev, [c.key]: raw }));
+                        if (raw !== '' && !Number.isNaN(Number(raw))) {
+                          const next = {
+                            tl: cornerInfo.tl,
+                            tr: cornerInfo.tr,
+                            br: cornerInfo.br,
+                            bl: cornerInfo.bl,
+                            [c.key]: Math.max(0, Math.round(Number(raw))),
+                          };
+                          updateStyle({
+                            borderRadius: formatCornerRadius(next.tl, next.tr, next.br, next.bl),
+                          });
+                        }
+                      }}
+                      onBlur={() => {
+                        if (cornerDrafts[c.key] === '') {
+                          const next = {
+                            tl: cornerInfo.tl,
+                            tr: cornerInfo.tr,
+                            br: cornerInfo.br,
+                            bl: cornerInfo.bl,
+                            [c.key]: 0,
+                          };
+                          updateStyle({
+                            borderRadius: formatCornerRadius(next.tl, next.tr, next.br, next.bl),
+                          });
+                        }
+                        setCornerDrafts((prev) => {
+                          const copy = { ...prev };
+                          delete copy[c.key];
+                          return copy;
                         });
                       }}
                     />
@@ -1048,40 +1164,79 @@ export default function PropertiesPanel({
         </div>
       )}
 
-      {/* Shape Geometry & Fill (Solid / Gradient / Presets / No Fill) */}
-      {isShapeLike && (
-        <div className="space-y-3 pt-2 border-t border-slate-200">
+      {/* Image Fit & Padding (Images & Logo-Cards) */}
+      {isImageLike && (
+        <div className="grid grid-cols-2 gap-2 pt-2 border-t border-slate-200">
           <div>
-            <label className="form-label text-xs font-semibold text-slate-700 mb-1">Shape Geometry</label>
+            <label className="text-[11px] font-semibold text-slate-700 block mb-1">Image Fit</label>
             <select
               className="form-select form-select-sm text-xs"
-              value={el.shapeKind || (el.type === 'divider' ? 'line' : 'rect')}
-              onChange={(e) => {
-                const nextKind = e.target.value;
-                onUpdateElement(
-                  el.id,
-                  {
-                    type: nextKind === 'line' ? 'divider' : 'shape',
-                    shapeKind: nextKind,
-                  },
-                  true
-                );
-              }}
+              value={s.objectFit || 'contain'}
+              onChange={(e) => updateStyle({ objectFit: e.target.value })}
             >
-              {SHAPE_CATEGORIES.map((cat) => (
-                <optgroup key={cat.id} label={cat.label}>
-                  {cat.items.map((item) => (
-                    <option key={item.kind} value={item.kind}>
-                      {item.label}
-                    </option>
-                  ))}
-                </optgroup>
-              ))}
+              <option value="contain">Contain</option>
+              <option value="cover">Cover (Crop)</option>
+              <option value="fill">Stretch</option>
             </select>
           </div>
+          <div>
+            <label className="text-[11px] font-semibold text-slate-700 block mb-1">Inner Padding (px)</label>
+            <input
+              type="number"
+              min={0}
+              max={48}
+              className="form-control form-control-sm font-mono-tabular text-xs"
+              value={s.padding ?? (el.type === 'logo-card' ? 8 : 0)}
+              onChange={(e) => updateStyle({ padding: Math.max(0, Number(e.target.value) || 0) })}
+            />
+          </div>
+        </div>
+      )}
+
+      {/* Shape Geometry, Fill & Background (Shapes, Images, Logo-Cards, Stat Cards) */}
+      {(isShapeLike || isImageLike || isStatCards) && (
+        <div className="space-y-3 pt-2 border-t border-slate-200">
+          {isShapeLike && (
+            <div>
+              <label className="form-label text-xs font-semibold text-slate-700 mb-1">Shape Geometry</label>
+              <select
+                className="form-select form-select-sm text-xs"
+                value={activeShapeKind}
+                onChange={(e) => {
+                  const nextKind = e.target.value;
+                  onUpdateElement(
+                    el.id,
+                    {
+                      type: nextKind === 'line' ? 'divider' : 'shape',
+                      shapeKind: nextKind,
+                    },
+                    true
+                  );
+                }}
+              >
+                {SHAPE_CATEGORIES.map((cat) => (
+                  <optgroup key={cat.id} label={cat.label}>
+                    {cat.items.map((item) => (
+                      <option key={item.kind} value={item.kind}>
+                        {item.label}
+                      </option>
+                    ))}
+                  </optgroup>
+                ))}
+              </select>
+            </div>
+          )}
 
           <div>
-            <label className="form-label text-xs font-semibold text-slate-700 mb-1">Fill</label>
+            <label className="form-label text-xs font-semibold text-slate-700 mb-1">
+              {isImageLike
+                ? 'Graphic Background'
+                : isStatCards
+                ? 'Ribbon Background'
+                : supportsBackdropFill
+                ? 'Shape / Pattern Color'
+                : 'Background & Fill'}
+            </label>
             <div className="flex gap-1 p-1 bg-slate-100 rounded-md mb-2">
               {[
                 { id: 'solid', label: 'Solid' },
@@ -1094,7 +1249,12 @@ export default function PropertiesPanel({
                   onClick={() =>
                     updateStyle({
                       fillType: m.id,
-                      backgroundColor: m.id === 'none' ? 'transparent' : s.backgroundColor === 'transparent' ? '#6E479E' : s.backgroundColor || '#6E479E',
+                      backgroundColor:
+                        m.id === 'none'
+                          ? 'transparent'
+                          : s.backgroundColor && s.backgroundColor !== 'transparent'
+                          ? s.backgroundColor
+                          : defaultSolidFill,
                       backgroundGradient: undefined,
                     })
                   }
@@ -1113,7 +1273,7 @@ export default function PropertiesPanel({
                   <input
                     type="color"
                     className="form-control form-control-color"
-                    value={s.backgroundColor && s.backgroundColor !== 'transparent' ? s.backgroundColor : '#6E479E'}
+                    value={s.backgroundColor && s.backgroundColor !== 'transparent' ? s.backgroundColor : defaultSolidFill}
                     onChange={(e) =>
                       updateStyle({ fillType: 'solid', backgroundColor: e.target.value, backgroundGradient: undefined })
                     }
@@ -1121,7 +1281,7 @@ export default function PropertiesPanel({
                   <input
                     type="text"
                     className="form-control form-control-sm font-mono-tabular text-xs"
-                    value={s.backgroundColor || '#6E479E'}
+                    value={s.backgroundColor && s.backgroundColor !== 'transparent' ? s.backgroundColor : defaultSolidFill}
                     onChange={(e) =>
                       updateStyle({ fillType: 'solid', backgroundColor: e.target.value, backgroundGradient: undefined })
                     }
@@ -1235,21 +1395,167 @@ export default function PropertiesPanel({
               </div>
             )}
           </div>
+
+          {/* Container Background behind SVG Shapes & Pattern Strips */}
+          {supportsBackdropFill && (
+            <div className="pt-2 border-t border-slate-100 space-y-2">
+              <div className="flex items-center justify-between">
+                <label className="form-label text-xs font-semibold text-slate-700 mb-0">
+                  Container Background
+                </label>
+                <div className="flex items-center gap-1.5">
+                  <span className="text-[10px] text-slate-500">Pad</span>
+                  <input
+                    type="number"
+                    min={0}
+                    max={48}
+                    className="form-control form-control-sm px-1 font-mono-tabular text-[11px]"
+                    style={{ width: '52px' }}
+                    value={s.padding ?? 0}
+                    onChange={(e) => updateStyle({ padding: Math.max(0, Number(e.target.value) || 0) })}
+                  />
+                </div>
+              </div>
+
+              <div className="flex gap-1 p-1 bg-slate-100 rounded-md">
+                {[
+                  { id: 'none', label: 'None' },
+                  { id: 'solid', label: 'Solid' },
+                  { id: 'gradient', label: 'Gradient' },
+                ].map((m) => (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() =>
+                      updateStyle({
+                        backdropFillType: m.id,
+                        backdropColor:
+                          m.id === 'solid'
+                            ? s.backdropColor && s.backdropColor !== 'transparent'
+                              ? s.backdropColor
+                              : '#F3EFFA'
+                            : m.id === 'none'
+                            ? 'transparent'
+                            : s.backdropColor,
+                      })
+                    }
+                    className={`flex-1 py-1 text-[11px] font-medium rounded border-0 ${
+                      backdropMode === m.id ? 'bg-white text-slate-900 shadow-sm' : 'bg-transparent text-slate-600'
+                    }`}
+                  >
+                    {m.label}
+                  </button>
+                ))}
+              </div>
+
+              {backdropMode === 'solid' && (
+                <div className="space-y-1.5">
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="color"
+                      className="form-control form-control-color"
+                      value={s.backdropColor && s.backdropColor !== 'transparent' ? s.backdropColor : '#F3EFFA'}
+                      onChange={(e) => updateStyle({ backdropFillType: 'solid', backdropColor: e.target.value })}
+                    />
+                    <input
+                      type="text"
+                      className="form-control form-control-sm font-mono-tabular text-xs"
+                      value={s.backdropColor && s.backdropColor !== 'transparent' ? s.backdropColor : '#F3EFFA'}
+                      onChange={(e) => updateStyle({ backdropFillType: 'solid', backdropColor: e.target.value })}
+                    />
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {COLOR_PRESETS.map((hex) => (
+                      <button
+                        key={`bd-${hex}`}
+                        type="button"
+                        title={hex}
+                        onClick={() => updateStyle({ backdropFillType: 'solid', backdropColor: hex })}
+                        style={{
+                          width: 18,
+                          height: 18,
+                          borderRadius: 4,
+                          backgroundColor: hex,
+                          border: '1px solid #CBD5E1',
+                        }}
+                      />
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {backdropMode === 'gradient' && (
+                <div className="grid grid-cols-3 gap-1.5 p-2 rounded border border-slate-200 bg-slate-50">
+                  <div>
+                    <label className="text-[10px] text-slate-500 block">Start</label>
+                    <input
+                      type="color"
+                      className="form-control form-control-color w-100"
+                      value={s.backdropGradientStart || '#F3EFFA'}
+                      onChange={(e) =>
+                        updateStyle({ backdropFillType: 'gradient', backdropGradientStart: e.target.value })
+                      }
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[10px] text-slate-500 block">End</label>
+                    <input
+                      type="color"
+                      className="form-control form-control-color w-100"
+                      value={s.backdropGradientEnd || '#E0E7FF'}
+                      onChange={(e) =>
+                        updateStyle({ backdropFillType: 'gradient', backdropGradientEnd: e.target.value })
+                      }
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[10px] text-slate-500 block">Angle°</label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={360}
+                      className="form-control form-control-sm font-mono-tabular text-xs"
+                      value={s.backdropGradientAngle ?? 135}
+                      onChange={(e) =>
+                        updateStyle({ backdropFillType: 'gradient', backdropGradientAngle: Number(e.target.value) })
+                      }
+                    />
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
         </div>
       )}
 
-      {/* Stroke & Border (Shapes, Images, Logo-Cards, Text Boxes) */}
-      {(isShapeLike || isImageLike || isTextLike) && (
+      {/* Stroke & Border (Shapes, Graphics, Images, Logo-Cards, Stat Cards, Text Boxes) */}
+      {(isShapeLike || isImageLike || isTextLike || isStatCards) && (
         <div className="pt-2 border-t border-slate-200 space-y-2">
-          <label className="form-label text-xs font-semibold text-slate-700 mb-0">Stroke &amp; Border</label>
+          <div className="flex items-center justify-between">
+            <label className="form-label text-xs font-semibold text-slate-700 mb-0">Stroke &amp; Border</label>
+            {effectiveBorderWidth > 0 && (
+              <button
+                type="button"
+                onClick={() => updateStyle({ borderWidth: 0 })}
+                className="btn btn-sm btn-outline-secondary py-0 px-1.5 text-[10px]"
+              >
+                None
+              </button>
+            )}
+          </div>
           <div className="grid grid-cols-3 gap-1.5">
             <div>
               <label className="text-[10px] text-slate-500 block">Color</label>
               <input
                 type="color"
                 className="form-control form-control-color w-100"
-                value={s.borderColor || '#3B1E66'}
-                onChange={(e) => updateStyle({ borderColor: e.target.value })}
+                value={effectiveBorderColor}
+                onChange={(e) =>
+                  updateStyle({
+                    borderColor: e.target.value,
+                    borderWidth: effectiveBorderWidth === 0 ? 2 : effectiveBorderWidth,
+                  })
+                }
               />
             </div>
             <div>
@@ -1259,8 +1565,13 @@ export default function PropertiesPanel({
                 min={0}
                 max={24}
                 className="form-control form-control-sm tabular-nums text-xs"
-                value={s.borderWidth ?? 0}
-                onChange={(e) => updateStyle({ borderWidth: Math.max(0, Number(e.target.value) || 0) })}
+                value={effectiveBorderWidth}
+                onChange={(e) =>
+                  updateStyle({
+                    borderWidth: Math.max(0, Number(e.target.value) || 0),
+                    borderColor: effectiveBorderColor,
+                  })
+                }
               />
             </div>
             <div>
@@ -1268,13 +1579,39 @@ export default function PropertiesPanel({
               <select
                 className="form-select form-select-sm text-xs"
                 value={s.borderStyle || 'solid'}
-                onChange={(e) => updateStyle({ borderStyle: e.target.value })}
+                onChange={(e) =>
+                  updateStyle({
+                    borderStyle: e.target.value,
+                    borderWidth: effectiveBorderWidth === 0 ? 2 : effectiveBorderWidth,
+                    borderColor: effectiveBorderColor,
+                  })
+                }
               >
                 <option value="solid">Solid</option>
                 <option value="dashed">Dashed</option>
                 <option value="dotted">Dotted</option>
               </select>
             </div>
+          </div>
+
+          <div className="flex items-center gap-1">
+            {[0, 1, 2, 4, 8].map((bw) => (
+              <button
+                key={bw}
+                type="button"
+                onClick={() =>
+                  updateStyle({
+                    borderWidth: bw,
+                    borderColor: effectiveBorderColor,
+                  })
+                }
+                className={`btn btn-sm py-0.5 px-1 flex-1 text-[10px] ${
+                  effectiveBorderWidth === bw ? 'btn-dark' : 'btn-outline-secondary'
+                }`}
+              >
+                {bw === 0 ? '0px' : `${bw}px`}
+              </button>
+            ))}
           </div>
         </div>
       )}

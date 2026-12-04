@@ -256,14 +256,121 @@ export function formatCornerRadius(tl, tr, br, bl) {
 }
 
 export function resolveShapeBorderRadius(kind, style = {}) {
-  if (kind === 'circle' || kind === 'circle-ring') {
-    return style.borderRadius && style.borderRadius !== '0px' ? style.borderRadius : '9999px';
+  const hasExplicit =
+    style.borderRadius !== undefined &&
+    style.borderRadius !== null &&
+    String(style.borderRadius).trim() !== '';
+  if (hasExplicit) {
+    return String(style.borderRadius).trim();
   }
-  if (kind === 'pill') {
-    return style.borderRadius && style.borderRadius !== '0px' ? style.borderRadius : '9999px';
+  if (kind === 'circle' || kind === 'circle-ring' || kind === 'pill') {
+    return '9999px';
   }
   if (kind === 'rounded-rect') {
-    return style.borderRadius || '14px';
+    return '14px';
   }
-  return style.borderRadius || '0px';
+  return '0px';
+}
+
+export function buildRoundedPolygonPath(points, radiusPx = 0, boxW = 100, boxH = 100) {
+  if (!Array.isArray(points) || points.length < 3) return '';
+  const rNumeric = Math.max(0, Number(radiusPx) || 0);
+  if (rNumeric <= 0) {
+    return (
+      `M ${points[0][0]},${points[0][1]} ` +
+      points
+        .slice(1)
+        .map((p) => `L ${p[0]},${p[1]}`)
+        .join(' ') +
+      ' Z'
+    );
+  }
+
+  const refSize = Math.max(24, Math.min(Number(boxW) || 120, Number(boxH) || 120));
+  const rVb = Math.min(28, (rNumeric / refSize) * 100);
+  const n = points.length;
+  const segments = [];
+
+  for (let i = 0; i < n; i++) {
+    const prev = points[(i - 1 + n) % n];
+    const curr = points[i];
+    const next = points[(i + 1) % n];
+
+    const v1x = prev[0] - curr[0];
+    const v1y = prev[1] - curr[1];
+    const len1 = Math.hypot(v1x, v1y);
+
+    const v2x = next[0] - curr[0];
+    const v2y = next[1] - curr[1];
+    const len2 = Math.hypot(v2x, v2y);
+
+    if (len1 < 0.001 || len2 < 0.001) {
+      segments.push({ start: curr, ctrl: curr, end: curr, sharp: true });
+      continue;
+    }
+
+    const d = Math.min(rVb, len1 * 0.44, len2 * 0.44);
+    const sx = curr[0] + (v1x / len1) * d;
+    const sy = curr[1] + (v1y / len1) * d;
+    const ex = curr[0] + (v2x / len2) * d;
+    const ey = curr[1] + (v2y / len2) * d;
+
+    segments.push({
+      start: [Number(sx.toFixed(2)), Number(sy.toFixed(2))],
+      ctrl: curr,
+      end: [Number(ex.toFixed(2)), Number(ey.toFixed(2))],
+      sharp: false,
+    });
+  }
+
+  const parts = [`M ${segments[0].start[0]},${segments[0].start[1]}`];
+  for (let i = 0; i < segments.length; i++) {
+    const seg = segments[i];
+    if (i > 0) {
+      parts.push(`L ${seg.start[0]},${seg.start[1]}`);
+    }
+    if (!seg.sharp) {
+      parts.push(`Q ${seg.ctrl[0]},${seg.ctrl[1]} ${seg.end[0]},${seg.end[1]}`);
+    }
+  }
+  parts.push('Z');
+  return parts.join(' ');
+}
+
+export function resolveFillCss(style = {}, fallbackColor = '#6E479E') {
+  const fillType =
+    style.fillType ||
+    (style.backgroundGradient
+      ? 'gradient'
+      : style.backgroundColor === 'transparent' || fallbackColor === 'transparent' && !style.backgroundColor
+      ? 'none'
+      : 'solid');
+  const isNone = fillType === 'none' || style.backgroundColor === 'transparent';
+  const isGradient = fillType === 'gradient';
+  const start = style.gradientStart || '#6E479E';
+  const end = style.gradientEnd || '#D96497';
+  const angle = Number(style.gradientAngle ?? 90);
+  const solidColor = isNone ? 'transparent' : style.backgroundColor || fallbackColor;
+  const backgroundCss = isNone
+    ? 'transparent'
+    : isGradient
+    ? style.backgroundGradient || `linear-gradient(${angle}deg, ${start} 0%, ${end} 100%)`
+    : solidColor;
+
+  return { fillType, isNone, isGradient, solidColor, backgroundCss, start, end, angle };
+}
+
+export function resolveBackdropCss(style = {}) {
+  const mode =
+    style.backdropFillType ||
+    (style.backdropColor && style.backdropColor !== 'transparent' ? 'solid' : 'none');
+  if (mode === 'none') return undefined;
+  if (mode === 'gradient') {
+    const start = style.backdropGradientStart || '#F3EFFA';
+    const end = style.backdropGradientEnd || '#E0E7FF';
+    const angle = Number(style.backdropGradientAngle ?? 135);
+    return `linear-gradient(${angle}deg, ${start} 0%, ${end} 100%)`;
+  }
+  if (style.backdropColor === 'transparent') return undefined;
+  return style.backdropColor || '#FFFFFF';
 }
